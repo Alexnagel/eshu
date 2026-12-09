@@ -1,0 +1,26 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# heyo: web remote for the HEOS speakers (https://github.com/Alexnagel/heyo).
+namespace: heyo
+
+resources:
+  - deployment.yaml
+  - service.yaml
+  - httproute.yaml
+
+configMapGenerator:
+  - name: heyo-config
+    literals:
+      # Speakers to try first (wired AVR first: most stable). Any one is enough:
+      # the app learns every speaker's IP once connected, and falls back to SSDP
+      # discovery (hostNetwork) if all of these have moved.
+      - HEOS_HOSTS=192.168.0.15,192.168.0.17,192.168.0.12,192.168.0.26,192.168.0.91,192.168.0.71
+      - PORT=3080
+      # The runtime sets HOSTNAME to the node name; Next would bind only to that.
+      - HOSTNAME=0.0.0.0
+
+images:
+  # Built by the heyo repo's Image workflow; Renovate bumps newTag on new vX.Y.Z releases.
+  - name: ghcr.io/alexnagel/heyo
+    newTag: 0.1.0

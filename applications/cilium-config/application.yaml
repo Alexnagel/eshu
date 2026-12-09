@@ -1,7 +1,7 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: metallb-config
+  name: cilium-config
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: "2"
@@ -12,15 +12,23 @@ spec:
   source:
     repoURL: https://github.com/Alexnagel/eshu.git
     targetRevision: main
-    path: deployments/metallb-config
-  
+    path: deployments/cilium-config
+
   destination:
     server: https://kubernetes.default.svc
-    namespace: metallb-system
-  
+    namespace: kube-system
+
   syncPolicy:
     automated:
       prune: true
       selfHeal: true
     syncOptions:
-      - CreateNamespace=true
+      # The Cilium CRDs are created by the Cilium operator at runtime, so they
+      # may not exist yet during a first sync.
+      - SkipDryRunOnMissingResource=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m

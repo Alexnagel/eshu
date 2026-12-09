@@ -1,0 +1,35 @@
+# The single entry point for HTTP(S) traffic (replaces the Traefik LoadBalancer).
+# Cilium turns this into one LoadBalancer Service (`cilium-gateway-main`) whose
+# IP comes from the Cilium LB-IPAM pool; Pi-hole's custom DNS points
+# *.nagelkerke.net at it.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: main
+  namespace: gateway
+spec:
+  gatewayClassName: cilium
+  addresses:
+    # Same IP Traefik had, so DNS and anything pointing at it keeps working.
+    - type: IPAddress
+      value: 192.168.0.243
+  listeners:
+    # Plain HTTP only exists to redirect to HTTPS (see redirect.yaml).
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: Same
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: "*.nagelkerke.net"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: wildcard-nagelkerke-net-tls
+      allowedRoutes:
+        namespaces:
+          # Every app declares its own HTTPRoute in its own namespace.
+          from: All

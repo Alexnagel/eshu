@@ -8,11 +8,14 @@ service:
   type: LoadBalancer
   port: 32400
   annotations:
-    metallb.universe.tf/loadBalancerIPs: "192.168.0.242"
+    lbipam.cilium.io/ips: "192.168.0.242"
   # Preserve the client source IP. With the default (Cluster) every client
   # is SNAT'd to the CNI gateway (10.42.0.1), so Plex can't match them
   # against its LAN networks (192.168.0.0/24) and treats ALL clients as
   # remote — applying internet bitrate caps and forcing transcodes.
+  # (Cilium documents L2 announcements as incompatible with Local when a
+  # Service's pods can be on a different node than the announcing one; that is
+  # impossible on this single-node cluster. Revisit if a node is added.)
   externalTrafficPolicy: Local
 
 ingress:

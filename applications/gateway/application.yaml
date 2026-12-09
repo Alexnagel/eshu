@@ -1,0 +1,37 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gateway
+  namespace: argocd
+  annotations:
+    # Wave 4 (not 3) on purpose: the Gateway takes over the LoadBalancer IP the
+    # old Traefik Service held. Argo prunes the removed Traefik Application in
+    # its own (wave 3) step, so by the time this runs the IP is free.
+    argocd.argoproj.io/sync-wave: "4"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Alexnagel/eshu.git
+    targetRevision: main
+    path: deployments/gateway
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: gateway
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      # cert-manager / Gateway API CRDs may still be settling on a first sync.
+      - SkipDryRunOnMissingResource=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m

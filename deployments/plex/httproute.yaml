@@ -1,0 +1,28 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: plex
+  namespace: plex
+spec:
+  parentRefs:
+    - name: main
+      namespace: gateway
+      sectionName: https
+  hostnames:
+    - plex.nagelkerke.net
+  rules:
+    # Bare https://plex.nagelkerke.net/ lands on /web (was a Traefik redirectRegex middleware).
+    - matches:
+        - path:
+            type: Exact
+            value: /
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /web
+            statusCode: 302
+    - backendRefs:
+        - name: plex-plex-media-server
+          port: 32400

@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: heyo
+  namespace: heyo
+  labels:
+    app.kubernetes.io/name: heyo
+spec:
+  selector:
+    app.kubernetes.io/name: heyo
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

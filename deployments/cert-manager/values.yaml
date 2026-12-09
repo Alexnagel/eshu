@@ -1,0 +1,13 @@
+# cert-manager issues the Let's Encrypt certificate used by the Gateway
+# (replaces Traefik's built-in ACME resolver). Issuers + Certificate live in
+# deployments/gateway.
+crds:
+  enabled: true
+  # Keep the CRDs (and with them every Certificate) if this release is removed.
+  keep: true
+
+# Pi-hole serves local DNS for nagelkerke.net, which can hide the public
+# _acme-challenge TXT record from the DNS-01 self-check. Ask public resolvers
+# directly instead of whatever the node is configured with.
+dns01RecursiveNameservers: "1.1.1.1:53,8.8.8.8:53"
+dns01RecursiveNameserversOnly: true
