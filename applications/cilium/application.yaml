@@ -1,0 +1,55 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cilium
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  # Deliberately NO resources-finalizer: deleting this Application must never
+  # cascade into deleting the cluster's CNI (that would cut off all pod networking).
+spec:
+  project: default
+  sources:
+    - repoURL: https://helm.cilium.io
+      chart: cilium
+      targetRevision: 1.20.5
+      helm:
+        releaseName: cilium
+        valueFiles:
+          - $values/deployments/cilium/values.yaml
+    - repoURL: https://github.com/Alexnagel/eshu.git
+      targetRevision: main
+      ref: values
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+
+  # The chart generates these certificates with Helm's genCA/genSignedCert on
+  # every render, so Argo would see a permanent diff and keep rotating the
+  # Cilium CA. Let the first-created values stand.
+  ignoreDifferences:
+    - kind: Secret
+      name: cilium-ca
+      namespace: kube-system
+      jsonPointers:
+        - /data
+    - kind: Secret
+      name: hubble-server-certs
+      namespace: kube-system
+      jsonPointers:
+        - /data
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m

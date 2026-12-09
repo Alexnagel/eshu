@@ -1,0 +1,18 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: heyo
+  namespace: heyo
+spec:
+  parentRefs:
+    - name: main
+      namespace: gateway
+      sectionName: https
+  hostnames:
+    # LAN only: resolved by Pi-hole, not published through the Cloudflare tunnel.
+    # The app has no login, so keep it that way.
+    - heyo.nagelkerke.net
+  rules:
+    - backendRefs:
+        - name: heyo
+          port: 80

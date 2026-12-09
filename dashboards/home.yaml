@@ -1,0 +1,680 @@
+# Proposed Home Assistant dashboard — "Home (new)".
+#
+# NOT deployed by Argo CD: dashboards live in HA's own storage, not in the
+# cluster manifests. To try it without touching "Overview" or "Map":
+#   Settings → Dashboards → Add dashboard → "New dashboard from scratch"
+#   (title "Home (new)", url "home-new") → open it → ⋮ → Edit → ⋮ →
+#   Raw configuration editor → replace everything with this file.
+# To discard it later just delete that dashboard. Nothing else is modified.
+#
+# Only built-in cards are used (no HACS/custom cards), so nothing here can
+# break on a HACS update. Entity IDs were read from your running HA.
+title: Home (new)
+views:
+  # ---------------------------------------------------------------- HOME ----
+  - title: Home
+    path: home
+    icon: mdi:home
+    type: sections
+    max_columns: 4
+    sections:
+      # --- Status at a glance
+      - type: grid
+        cards:
+          - type: heading
+            heading: At a glance
+            heading_style: title
+            icon: mdi:home-heart
+          - type: tile
+            entity: person.alex
+            name: Alex
+          - type: tile
+            entity: weather.forecast_home
+            name: Weather
+          - type: tile
+            entity: sensor.shed_temperature
+            name: Outside (shed)
+            icon: mdi:thermometer
+          - type: tile
+            entity: sensor.electricity_meter_power_consumption
+            name: Power now
+            icon: mdi:flash
+          - type: tile
+            entity: sensor.gas_meter_gas_consumption
+            name: Gas meter
+            icon: mdi:fire
+          - type: weather-forecast
+            entity: weather.forecast_home
+            show_current: true
+            show_forecast: true
+            forecast_type: daily
+            grid_options:
+              columns: full
+
+      # --- Attention: every tile is hidden unless something is wrong
+      - type: grid
+        cards:
+          - type: heading
+            heading: Needs attention
+            heading_style: title
+            icon: mdi:alert-circle-outline
+            visibility:
+              - condition: or
+                conditions:
+                  - condition: state
+                    entity: binary_sensor.hallway_smoke
+                    state: "on"
+                  - condition: state
+                    entity: binary_sensor.1st_floor_smoke
+                    state: "on"
+                  - condition: state
+                    entity: binary_sensor.smoke_attic
+                    state: "on"
+                  - condition: numeric_state
+                    entity: sensor.temp_humidity_humidity
+                    above: 65
+                  - condition: numeric_state
+                    entity: sensor.litterbot_waste_drawer
+                    above: 80
+                  - condition: state
+                    entity: binary_sensor.laundy_litterbot_laser_dirty
+                    state: "on"
+          - type: tile
+            entity: binary_sensor.hallway_smoke
+            name: Smoke — hallway
+            color: red
+            visibility:
+              - condition: state
+                entity: binary_sensor.hallway_smoke
+                state: "on"
+          - type: tile
+            entity: binary_sensor.1st_floor_smoke
+            name: Smoke — 1st floor
+            color: red
+            visibility:
+              - condition: state
+                entity: binary_sensor.1st_floor_smoke
+                state: "on"
+          - type: tile
+            entity: binary_sensor.smoke_attic
+            name: Smoke — attic
+            color: red
+            visibility:
+              - condition: state
+                entity: binary_sensor.smoke_attic
+                state: "on"
+          - type: tile
+            entity: sensor.temp_humidity_humidity
+            name: Basement humidity
+            color: blue
+            visibility:
+              - condition: numeric_state
+                entity: sensor.temp_humidity_humidity
+                above: 65
+          - type: tile
+            entity: sensor.litterbot_waste_drawer
+            name: Litter waste drawer
+            icon: mdi:cat
+            color: orange
+            visibility:
+              - condition: numeric_state
+                entity: sensor.litterbot_waste_drawer
+                above: 80
+          - type: tile
+            entity: binary_sensor.laundy_litterbot_laser_dirty
+            name: Litter-Robot laser dirty
+            color: orange
+            visibility:
+              - condition: state
+                entity: binary_sensor.laundy_litterbot_laser_dirty
+                state: "on"
+
+      # --- Front door
+      - type: grid
+        cards:
+          - type: heading
+            heading: Front door
+            heading_style: title
+            icon: mdi:door
+          - type: picture-entity
+            entity: camera.front_door_clear
+            camera_view: auto
+            show_name: false
+            show_state: false
+            grid_options:
+              columns: full
+          - type: tile
+            entity: binary_sensor.front_door_person
+            name: Person
+          - type: tile
+            entity: binary_sensor.front_door_motion
+            name: Motion
+          - type: tile
+            entity: binary_sensor.front_door_vehicle
+            name: Vehicle
+          - type: tile
+            entity: binary_sensor.front_door_pet
+            name: Pet
+
+      # --- Living room & lights
+      - type: grid
+        cards:
+          - type: heading
+            heading: Lights
+            heading_style: title
+            icon: mdi:lightbulb-group
+          - type: tile
+            entity: light.living_room_living_room
+            name: Living room
+            features:
+              - type: light-brightness
+          - type: tile
+            entity: light.attic_attic
+            name: Attic
+            features:
+              - type: light-brightness
+          - type: tile
+            entity: light.guest_room_guest_room
+            name: Guest room
+            features:
+              - type: light-brightness
+          - type: tile
+            entity: light.toilet_toilet
+            name: Toilet
+            features:
+              - type: light-brightness
+          - type: tile
+            entity: light.bedroom_bedroom
+            name: Bedroom lamp
+            features:
+              - type: light-brightness
+          - type: tile
+            entity: light.kitchen
+            name: Kitchen lamp
+            features:
+              - type: light-brightness
+
+      # --- Scenes (a handful instead of all 35)
+      - type: grid
+        cards:
+          - type: heading
+            heading: Scenes
+            heading_style: title
+            icon: mdi:palette
+          - type: heading
+            heading: Living room
+            heading_style: subtitle
+          - type: tile
+            entity: scene.living_room_living_room_bright
+            name: Bright
+          - type: tile
+            entity: scene.living_room_living_room_tv_bright
+            name: TV
+          - type: tile
+            entity: scene.living_room_living_room_relax
+            name: Relax
+          - type: tile
+            entity: scene.living_room_living_room_nightlight
+            name: Night light
+          - type: heading
+            heading: Bedroom
+            heading_style: subtitle
+          - type: tile
+            entity: scene.bedroom_bedroom_bright
+            name: Bright
+          - type: tile
+            entity: scene.bedroom_bedroom_relax
+            name: Relax
+          - type: tile
+            entity: scene.bedroom_bedroom_bedtime
+            name: Bedtime
+          - type: tile
+            entity: scene.bedroom_bedroom_nightlight
+            name: Night light
+
+      # --- Media
+      - type: grid
+        cards:
+          - type: heading
+            heading: Media
+            heading_style: title
+            icon: mdi:television-play
+          - type: tile
+            entity: media_player.living_room_tv
+            name: Living room TV
+            features:
+              - type: media-player-volume-slider
+          - type: tile
+            entity: media_player.denon_avr_x2800h
+            name: Denon receiver
+            features:
+              - type: media-player-volume-slider
+          - type: tile
+            entity: media_player.living_room
+            name: Speaker — living room
+            features:
+              - type: media-player-volume-slider
+          - type: tile
+            entity: media_player.kitchen
+            name: Speaker — kitchen
+            features:
+              - type: media-player-volume-slider
+          - type: tile
+            entity: media_player.bedroom
+            name: Speaker — bedroom
+            features:
+              - type: media-player-volume-slider
+          - type: tile
+            entity: media_player.bedroom_tv
+            name: Bedroom TV
+
+      # --- Household: laundry + cats
+      - type: grid
+        cards:
+          - type: heading
+            heading: Laundry
+            heading_style: title
+            icon: mdi:washing-machine
+          - type: tile
+            entity: sensor.aeg_washing_machine_cyclephase
+            name: Washing machine
+            icon: mdi:washing-machine
+          - type: tile
+            entity: sensor.aeg_washing_machine_timetoend
+            name: Washer time left
+          - type: tile
+            entity: sensor.aeg_dryer_cyclephase
+            name: Dryer
+            icon: mdi:tumble-dryer
+          - type: tile
+            entity: sensor.aeg_dryer_timetoend
+            name: Dryer time left
+          - type: heading
+            heading: Cats
+            heading_style: title
+            icon: mdi:cat
+          - type: tile
+            entity: vacuum.litterbot_litter_box
+            name: Litter-Robot
+          - type: tile
+            entity: sensor.litterbot_litter_level
+            name: Litter level
+          - type: tile
+            entity: sensor.litterbot_waste_drawer
+            name: Waste drawer
+          - type: tile
+            entity: sensor.ollie_visits_today
+            name: Ollie visits
+          - type: tile
+            entity: sensor.sam_visits_today
+            name: Sam visits
+
+  # ------------------------------------------------------------- CLIMATE ----
+  - title: Climate
+    path: climate
+    icon: mdi:thermostat
+    type: sections
+    max_columns: 4
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Heating & cooling
+            heading_style: title
+            icon: mdi:radiator
+          - type: tile
+            entity: climate.living_room_room_temperature
+            name: Living room
+            features_position: bottom
+            features:
+              - type: target-temperature
+              - type: climate-hvac-modes
+                hvac_modes: [heat, cool, auto, "off"]
+          - type: tile
+            entity: climate.bedroom_room_temperature
+            name: Bedroom
+            features_position: bottom
+            features:
+              - type: target-temperature
+              - type: climate-hvac-modes
+                hvac_modes: [heat, cool, auto, "off"]
+          - type: tile
+            entity: climate.attic_room_temperature
+            name: Attic
+            features_position: bottom
+            features:
+              - type: target-temperature
+              - type: climate-hvac-modes
+                hvac_modes: [heat, cool, auto, "off"]
+          - type: tile
+            entity: climate.bathroom_vipera_thermostat
+            name: Bathroom radiator
+            features_position: bottom
+            features:
+              - type: target-temperature
+              - type: climate-hvac-modes
+                hvac_modes: [heat, "off"]
+              - type: climate-preset-modes
+                style: dropdown
+                preset_modes: [manual, program, boost, timer]
+          - type: tile
+            entity: sensor.bathroom_temp_humi_temperature
+            name: Bathroom actual temp
+            icon: mdi:thermometer
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Room temperatures
+            heading_style: title
+            icon: mdi:thermometer
+          - type: tile
+            entity: sensor.living_room_front_temperature
+            name: Living room
+          - type: tile
+            entity: sensor.kitchen_temp_temperature
+            name: Kitchen
+          - type: tile
+            entity: sensor.temp_somewhere_temperature
+            name: Hallway
+          - type: tile
+            entity: sensor.temp_elsewhere_temperature
+            name: Landing
+          - type: tile
+            entity: sensor.bedroom_temp_humi_temperature
+            name: Bedroom
+          - type: tile
+            entity: sensor.bathroom_temp_humi_temperature
+            name: Bathroom
+          - type: tile
+            entity: sensor.guest_room_temp_humi_temperature
+            name: Guest room
+          - type: tile
+            entity: sensor.ewelink_snzb_02p_temperature
+            name: Attic
+          - type: tile
+            entity: sensor.temp_bijkeuken_temperature
+            name: Laundry
+          - type: tile
+            entity: sensor.temp_humidity_temperature
+            name: Basement
+          - type: tile
+            entity: sensor.shed_temperature
+            name: Shed / outside
+          - type: history-graph
+            title: Temperatures — last 24 h
+            hours_to_show: 24
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.living_room_front_temperature
+                name: Living room
+              - entity: sensor.bedroom_temp_humi_temperature
+                name: Bedroom
+              - entity: sensor.ewelink_snzb_02p_temperature
+                name: Attic
+              - entity: sensor.bathroom_temp_humi_temperature
+                name: Bathroom
+              - entity: sensor.shed_temperature
+                name: Outside
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Humidity & basement
+            heading_style: title
+            icon: mdi:water-percent
+          - type: tile
+            entity: sensor.temp_humidity_humidity
+            name: Basement humidity
+          - type: tile
+            entity: sensor.basement_dew_point
+            name: Basement dew point
+          - type: tile
+            entity: switch.basement_dehumidifier
+            name: Dehumidifier
+          - type: tile
+            entity: sensor.basement_dehumidifier_power
+            name: Dehumidifier power
+          - type: history-graph
+            title: Humidity — last 24 h
+            hours_to_show: 24
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.temp_humidity_humidity
+                name: Basement
+              - entity: sensor.bathroom_temp_humi_humidity
+                name: Bathroom
+              - entity: sensor.bedroom_temp_humi_humidity
+                name: Bedroom
+              - entity: sensor.living_room_front_humidity
+                name: Living room
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Daikin heating use today
+            heading_style: title
+            icon: mdi:heat-pump
+          - type: tile
+            entity: sensor.living_room_climatecontrol_heating_daily_electrical_consumption
+            name: Living room
+          - type: tile
+            entity: sensor.bedroom_climatecontrol_heating_daily_electrical_consumption
+            name: Bedroom
+          - type: tile
+            entity: sensor.attic_climatecontrol_heating_daily_electrical_consumption
+            name: Attic
+
+  # -------------------------------------------------------------- ENERGY ----
+  - title: Energy
+    path: energy
+    icon: mdi:lightning-bolt
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Right now
+            heading_style: title
+            icon: mdi:flash
+          # DSMR reports power in kW. Raise/lower `max` to fit your connection.
+          - type: gauge
+            entity: sensor.electricity_meter_power_consumption
+            name: Power from grid
+            min: 0
+            max: 8
+            needle: true
+            severity:
+              green: 0
+              yellow: 3
+              red: 5
+          - type: tile
+            entity: sensor.electricity_meter_power_production
+            name: Power to grid
+            icon: mdi:solar-power
+          - type: tile
+            entity: sensor.electricity_meter_active_tariff
+            name: Active tariff
+          - type: history-graph
+            title: Power — last 24 h
+            hours_to_show: 24
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.electricity_meter_power_consumption
+                name: From grid
+              - entity: sensor.electricity_meter_power_production
+                name: To grid
+              - entity: sensor.basement_dehumidifier_power
+                name: Dehumidifier
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Usage
+            heading_style: title
+            icon: mdi:chart-bar
+          # The built-in energy cards share this date picker.
+          - type: energy-date-selection
+            collection_key: energy_home
+          - type: energy-distribution
+            collection_key: energy_home
+            link_dashboard: true
+          - type: energy-usage-graph
+            collection_key: energy_home
+          - type: energy-gas-graph
+            collection_key: energy_home
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Totals
+            heading_style: title
+            icon: mdi:table
+          - type: energy-sources-table
+            collection_key: energy_home
+
+  # --------------------------------------------------------------- ROOMS ----
+  # Area cards pull temperature / humidity / alerts from each area on their
+  # own, so new devices show up without editing this file. Tap = open the
+  # area's page.
+  - title: Rooms
+    path: rooms
+    icon: mdi:floor-plan
+    type: sections
+    max_columns: 4
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Ground floor
+            heading_style: title
+            icon: mdi:home-floor-0
+          - type: area
+            area: living_room
+            display_type: compact
+            sensor_classes: [temperature, humidity]
+            alert_classes: [motion, smoke, problem]
+            navigation_path: /config/areas/area/living_room
+          - type: area
+            area: kitchen
+            display_type: compact
+            sensor_classes: [temperature, humidity]
+            alert_classes: [motion, smoke, problem]
+            navigation_path: /config/areas/area/kitchen
+          - type: area
+            area: hallway
+            display_type: compact
+            sensor_classes: [temperature, humidity]
+            alert_classes: [motion, smoke, problem]
+            navigation_path: /config/areas/area/hallway
+          - type: area
+            area: toilet
+            display_type: compact
+            sensor_classes: [temperature, humidity]
+            alert_classes: [motion, smoke, problem]
+            navigation_path: /config/areas/area/toilet
+          - type: area
+            # The area id kept its original spelling when it was renamed.
+            area: laundy
+            display_type: compact
+            sensor_classes: [temperature, humidity]
+            alert_classes: [motion, smoke, problem]
+            navigation_path: /config/areas/area/laundy
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: 1st floor
+            heading_style: title
+            icon: mdi:home-floor-1
+          - type: area
+            area: bedroom
+            display_type: compact
+            sensor_classes: [temperature, humidity]
+            alert_classes: [motion, smoke, problem]
+            navigation_path: /config/areas/area/bedroom
+          - type: area
+            area: bathroom
+            display_type: compact
+            sensor_classes: [temperature, humidity]
+            alert_classes: [motion, smoke, problem]
+            navigation_path: /config/areas/area/bathroom
+          - type: area
+            area: guest_room
+            display_type: compact
+            sensor_classes: [temperature, humidity]
+            alert_classes: [motion, smoke, problem]
+            navigation_path: /config/areas/area/guest_room
+          - type: area
+            area: landing
+            display_type: compact
+            sensor_classes: [temperature, humidity]
+            alert_classes: [motion, smoke, problem]
+            navigation_path: /config/areas/area/landing
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Attic, basement & outside
+            heading_style: title
+            icon: mdi:home-roof
+          - type: area
+            area: attic
+            display_type: compact
+            sensor_classes: [temperature, humidity]
+            alert_classes: [motion, smoke, problem]
+            navigation_path: /config/areas/area/attic
+          - type: area
+            area: basement
+            display_type: compact
+            sensor_classes: [temperature, humidity]
+            alert_classes: [motion, smoke, problem]
+            navigation_path: /config/areas/area/basement
+          - type: area
+            area: shed
+            display_type: compact
+            sensor_classes: [temperature, humidity]
+            alert_classes: [motion, smoke, problem]
+            navigation_path: /config/areas/area/shed
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Battery check
+            heading_style: title
+            icon: mdi:battery-heart-variant
+          - type: entities
+            show_header_toggle: false
+            entities:
+              - entity: sensor.hallway_smoke_battery
+                name: Smoke — hallway
+              - entity: sensor.1st_floor_smoke_battery
+                name: Smoke — 1st floor
+              - entity: sensor.smoke_attic_battery
+                name: Smoke — attic
+              - entity: sensor.living_room_front_battery
+                name: Living room sensor
+              - entity: sensor.kitchen_temp_battery
+                name: Kitchen sensor
+              - entity: sensor.temp_somewhere_battery
+                name: Hallway sensor
+              - entity: sensor.temp_elsewhere_battery
+                name: Landing sensor
+              - entity: sensor.bedroom_temp_humi_battery
+                name: Bedroom sensor
+              - entity: sensor.bathroom_temp_humi_battery
+                name: Bathroom sensor
+              - entity: sensor.guest_room_temp_humi_battery
+                name: Guest room sensor
+              - entity: sensor.ewelink_snzb_02p_battery
+                name: Attic sensor
+              - entity: sensor.temp_bijkeuken_battery
+                name: Laundry sensor
+              - entity: sensor.temp_humidity_battery
+                name: Basement sensor
+              - entity: sensor.shed_battery
+                name: Shed sensor

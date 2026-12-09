@@ -1,36 +1,37 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: traefik
+  name: cert-manager
   namespace: argocd
   annotations:
-    argocd.argoproj.io/sync-wave: "3"
+    argocd.argoproj.io/sync-wave: "2"
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
   project: default
   sources:
-    - repoURL: https://traefik.github.io/charts
-      chart: traefik
-      targetRevision: 41.7.1
+    - repoURL: https://charts.jetstack.io
+      chart: cert-manager
+      targetRevision: v1.21.3
       helm:
-        releaseName: traefik
+        releaseName: cert-manager
         valueFiles:
-          - $values/deployments/traefik/values.yaml
+          - $values/deployments/cert-manager/values.yaml
     - repoURL: https://github.com/Alexnagel/eshu.git
       targetRevision: main
       ref: values
-  
+
   destination:
     server: https://kubernetes.default.svc
-    namespace: traefik
-  
+    namespace: cert-manager
+
   syncPolicy:
     automated:
       prune: true
       selfHeal: true
     syncOptions:
       - CreateNamespace=true
+      - ServerSideApply=true
     retry:
       limit: 5
       backoff:

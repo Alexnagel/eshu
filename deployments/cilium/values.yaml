@@ -1,0 +1,45 @@
+# Cilium replaces five things on this k3s node:
+#   - flannel            (CNI)            -> k3s: --flannel-backend=none
+#   - kube-proxy         (Services)       -> k3s: --disable-kube-proxy
+#   - k3s network policy (NetworkPolicy)  -> k3s: --disable-network-policy
+#   - MetalLB            (LoadBalancer)   -> LB-IPAM + L2 announcements
+#   - Traefik            (ingress)        -> Gateway API (see deployments/gateway)
+# The k3s flags are set on the server itself, see MIGRATION.md.
+
+kubeProxyReplacement: true
+
+# With kube-proxy gone Cilium cannot use the in-cluster `kubernetes` Service to
+# reach the API server, so point it at the local k3s API server directly.
+# Single-node cluster: the agent is host-networked, 127.0.0.1 always works and
+# (unlike the node IP, which comes from DHCP) never changes.
+k8sServiceHost: 127.0.0.1
+k8sServicePort: 6443
+
+# Keep using the pod CIDR k3s hands out per node (10.42.0.0/24 on eshu), so
+# pod addressing stays exactly as it was under flannel.
+ipam:
+  mode: kubernetes
+
+operator:
+  # Single node: the default of 2 replicas leaves one Pending (anti-affinity).
+  replicas: 1
+
+# Roll the agent when its ConfigMap changes.
+rollOutCiliumPods: true
+
+# ── LoadBalancer IPs (replaces MetalLB) ─────────────────────────────────────
+# The pool lives in deployments/cilium-config.
+l2announcements:
+  enabled: true
+# L2 announcements do a lease renewal per Service; the default client rate limit
+# (5 qps / 10 burst) is too low for that. Sized per the Cilium docs:
+# qps = #services * (1 / leaseRenewDeadline) with headroom.
+k8sClientRateLimit:
+  qps: 10
+  burst: 20
+
+# ── Ingress (replaces Traefik) ──────────────────────────────────────────────
+# Gateway API controller; needs the Gateway API CRDs from
+# applications/gateway-api-crds. The Gateway itself is in deployments/gateway.
+gatewayAPI:
+  enabled: true

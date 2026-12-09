@@ -14,10 +14,12 @@ Application deploys everything else.
 ├── applications/             # One Argo CD Application per component (the "what")
 │   ├── argocd/               #   Argo CD (self-managed)
 │   ├── cloudflared/          #   Cloudflare Tunnel (public access to selected services)
-│   ├── metallb/              #   MetalLB (bare-metal LoadBalancer)
-│   ├── metallb-config/       #   MetalLB IP pool + L2Advertisement
+│   ├── cilium/               #   Cilium (CNI, kube-proxy replacement, LoadBalancer, Gateway API controller)
+│   ├── cilium-config/        #   Cilium LB IP pool + L2 announcement policy
+│   ├── gateway-api-crds/     #   Gateway API CRDs (upstream standard channel)
+│   ├── cert-manager/         #   cert-manager (Let's Encrypt via Cloudflare DNS-01)
+│   ├── gateway/              #   Shared Gateway, wildcard Certificate, ClusterIssuers
 │   ├── nvidia-device-plugin/ #   NVIDIA device plugin (GPU scheduling)
-│   ├── traefik/              #   Traefik ingress + ACME/Cloudflare TLS
 │   ├── homeassistant/        #   Home Assistant (home automation)
 │   ├── immich/               #   Immich photo library (+ dedicated Postgres)
 │   ├── pihole/               #   Pi-hole DNS
@@ -31,7 +33,7 @@ Application deploys everything else.
 └── deployments/              # Helm values + extra manifests per component (the "how")
     └── <app>/
         ├── values.yaml       #   Helm chart values
-        └── ingressroute.yaml #   Traefik IngressRoutes / Middlewares (where applicable)
+        └── httproute.yaml    #   Gateway API HTTPRoute (where applicable)
 ```
 
 The split is deliberate: `applications/` holds the Argo CD `Application` objects
@@ -45,23 +47,32 @@ configuration those Applications point at via a multi-source `$values` reference
 - Each `Application` has `syncPolicy.automated` with `prune` + `selfHeal`, so the
   cluster continuously converges to what is in Git on the `main` branch.
 - **Sync waves** order the rollout:
-  - **Wave 1**: MetalLB, NVIDIA device plugin, Renovate
-  - **Wave 2**: MetalLB IP pool config
-  - **Wave 3**: Traefik
-  - **Wave 4**: Pi-hole, Plex
+  - **Wave 0**: Gateway API CRDs (and every app without a wave)
+  - **Wave 1**: Cilium, NVIDIA device plugin, Renovate
+  - **Wave 2**: Cilium IP pool / L2 policy, cert-manager
+  - **Wave 4**: Gateway (issuers, wildcard certificate, the shared Gateway),
+    Pi-hole, Plex
   Argo CD is configured (see `deployments/argocd/values.yaml`) to consider child
   Application health, so a wave waits for the previous one to become Healthy.
-- **Traefik** terminates TLS using a Cloudflare DNS-01 ACME resolver and
-  redirects all plain HTTP to HTTPS at the `web` entrypoint, so individual
-  services only declare a `websecure` `IngressRoute`.
+- **Cilium** is the CNI, replaces kube-proxy, hands out LoadBalancer IPs from
+  a pool (`192.168.0.240-250`) and announces them on the LAN via ARP (L2
+  announcements). It replaces flannel, kube-proxy and MetalLB.
+- **The Gateway** (`gateway/main`, a Cilium Gateway API Gateway) terminates TLS
+  with one wildcard `*.nagelkerke.net` certificate that cert-manager obtains
+  through a Cloudflare DNS-01 challenge, and redirects all plain HTTP to HTTPS.
+  Services only declare an `HTTPRoute` that attaches to its `https` listener.
 
 Services are reachable at `https://<app>.nagelkerke.net` (argocd, pihole,
-traefik, plex, renovate), resolved by Pi-hole's custom DNS to the Traefik
-LoadBalancer IP.
+plex, renovate, ...), resolved by Pi-hole's custom DNS to the Gateway's
+LoadBalancer IP (`192.168.0.243`).
 
 ## Prerequisites
 
-- A running k3s cluster with `kubectl` access
+- A running k3s cluster with `kubectl` access, started **without** its bundled
+  networking so Cilium can take over:
+  `--flannel-backend=none --disable-network-policy --disable-kube-proxy --disable servicelb --disable traefik`
+  (see [MIGRATION.md](MIGRATION.md) for installing Cilium before Argo CD can
+  take over managing it)
 - This repo pushed to `https://github.com/Alexnagel/eshu` (`main` branch)
 - An NVIDIA GPU + drivers on the node named `eshu` (for Plex transcoding)
 
@@ -82,7 +93,7 @@ These are intentionally **not** in Git. See [SECRETS.md](SECRETS.md) for details
 | Secret | Namespace | Purpose |
 |--------|-----------|---------|
 | `eshu-repo` | `argocd` | Repo access (only if the repo is private) |
-| `cloudflare-api-token` | `traefik` | Cloudflare DNS-01 token for ACME TLS |
+| `cloudflare-api-token` | `cert-manager` | Cloudflare DNS-01 token for ACME TLS |
 | `pihole-password` | `pihole` | Pi-hole admin password |
 | `renovate-github-app` | `renovate` | GitHub App creds for the Renovate operator |
 | `cloudflared-token` | `cloudflared` | Cloudflare Tunnel connector token (public access) |
@@ -105,7 +116,7 @@ sync-wave order.
 kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d
 ```
 
-Once Traefik and Pi-hole are up, browse to `https://argocd.nagelkerke.net`
+Once the Gateway and Pi-hole are up, browse to `https://argocd.nagelkerke.net`
 (user `admin`).
 
 ## Dependency updates
@@ -127,8 +138,8 @@ everything pending.
 To add a component:
 
 1. Create `applications/<name>/application.yaml` (copy an existing one).
-2. Add `deployments/<name>/values.yaml` (and `ingressroute.yaml` if it needs
-   ingress).
+2. Add `deployments/<name>/values.yaml` (and `httproute.yaml` if it needs
+   ingress: an `HTTPRoute` with `parentRefs` → `gateway/main`, `sectionName: https`).
 3. Commit and push to `main` — Argo CD detects and deploys it automatically.
 
 ## Troubleshooting
@@ -138,9 +149,16 @@ To add a component:
 kubectl get applications -n argocd
 kubectl describe application <app-name> -n argocd
 
-# MetalLB not assigning IPs
-kubectl logs -n metallb-system -l app.kubernetes.io/component=controller
-kubectl get ipaddresspool -n metallb-system
+# LoadBalancer Service has no EXTERNAL-IP / IP not reachable
+kubectl get ciliumloadbalancerippools,ciliuml2announcementpolicies
+kubectl get svc -A | grep LoadBalancer
+kubectl -n kube-system exec ds/cilium -- cilium-dbg status --brief
+
+# Gateway / certificate problems
+kubectl -n gateway get gateway,httproute,certificate
+kubectl get httproute -A
+kubectl -n gateway describe certificate wildcard-nagelkerke-net
+kubectl get challenges,orders -A
 ```
 
 ## Cleanup
@@ -148,5 +166,5 @@ kubectl get ipaddresspool -n metallb-system
 ```bash
 kubectl delete application app-of-apps -n argocd
 # wait for children to be pruned, then:
-kubectl delete namespace argocd metallb-system traefik pihole plex renovate
+kubectl delete namespace argocd gateway cert-manager pihole plex renovate
 ```

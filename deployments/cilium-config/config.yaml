@@ -1,0 +1,27 @@
+# LoadBalancer IP pool + L2 announcement (the Cilium equivalent of MetalLB's
+# IPAddressPool + L2Advertisement).
+#
+# Services pick an address from the pool automatically, or request a specific
+# one with the `lbipam.cilium.io/ips` annotation (used by pihole and plex, and
+# by the Gateway via `spec.addresses`).
+apiVersion: cilium.io/v2
+kind: CiliumLoadBalancerIPPool
+metadata:
+  name: default-pool
+spec:
+  blocks:
+    # Update this IP range to match your local network
+    - start: 192.168.0.240
+      stop: 192.168.0.250
+---
+# Answer ARP for LoadBalancer IPs from the node that backs the Service.
+# NOTE: Cilium documents L2 announcements as incompatible with
+# `externalTrafficPolicy: Local` because a VIP can be announced from a node
+# that has no pod. That cannot happen on a single-node cluster (plex relies on
+# Local to keep client source IPs); revisit if a second node is ever added.
+apiVersion: cilium.io/v2alpha1
+kind: CiliumL2AnnouncementPolicy
+metadata:
+  name: default-l2
+spec:
+  loadBalancerIPs: true

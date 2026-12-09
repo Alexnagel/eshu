@@ -1,0 +1,38 @@
+# Let's Encrypt via Cloudflare DNS-01 (same method Traefik used).
+#
+# Needs the Secret `cloudflare-api-token` (key: `token`) in the **cert-manager**
+# namespace -- a ClusterIssuer reads its secrets from there. Not stored in Git,
+# see MIGRATION.md. Use letsencrypt-staging first when testing to avoid rate limits.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-prod
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    email: admin@nagelkerke.net
+    privateKeySecretRef:
+      name: letsencrypt-prod-account-key
+    solvers:
+      - dns01:
+          cloudflare:
+            apiTokenSecretRef:
+              name: cloudflare-api-token
+              key: token
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-staging
+spec:
+  acme:
+    server: https://acme-staging-v02.api.letsencrypt.org/directory
+    email: admin@nagelkerke.net
+    privateKeySecretRef:
+      name: letsencrypt-staging-account-key
+    solvers:
+      - dns01:
+          cloudflare:
+            apiTokenSecretRef:
+              name: cloudflare-api-token
+              key: token

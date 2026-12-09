@@ -1,23 +1,24 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: metallb
+  name: heyo
   namespace: argocd
   annotations:
-    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-wave: "4"
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
   project: default
   source:
-    repoURL: https://metallb.github.io/metallb
-    chart: metallb
-    targetRevision: 0.16.2
-  
+    repoURL: https://github.com/Alexnagel/eshu.git
+    targetRevision: main
+    # Kustomize app: Argo detects deployments/heyo/kustomization.yaml.
+    path: deployments/heyo
+
   destination:
     server: https://kubernetes.default.svc
-    namespace: metallb-system
-  
+    namespace: heyo
+
   syncPolicy:
     automated:
       prune: true
