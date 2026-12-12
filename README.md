@@ -69,16 +69,52 @@ LoadBalancer IP (`192.168.0.243`).
 ## Prerequisites
 
 - A running k3s cluster with `kubectl` access, started **without** its bundled
-  networking so Cilium can take over:
-  `--flannel-backend=none --disable-network-policy --disable-kube-proxy --disable servicelb --disable traefik`
-  (see [MIGRATION.md](MIGRATION.md) for installing Cilium before Argo CD can
-  take over managing it)
+  networking so Cilium can take over (see step 1 of the bootstrap)
+- `helm`, `yq` and `git` on the machine you bootstrap from
 - This repo pushed to `https://github.com/Alexnagel/eshu` (`main` branch)
 - An NVIDIA GPU + drivers on the node named `eshu` (for Plex transcoding)
 
 ## Bootstrap
 
-### 1. Install Argo CD
+### 1. Install Cilium (CNI) — before anything else
+
+Cilium is the cluster network, so no pod (including Argo CD) can start without
+it. Argo CD adopts the release afterwards (`applications/cilium`).
+
+Start k3s without flannel, kube-proxy and its network policy controller, e.g. in
+`/etc/rancher/k3s/config.yaml`, then reboot the node:
+
+```yaml
+write-kubeconfig-mode: "0644"
+disable:
+  - servicelb
+  - traefik
+flannel-backend: none
+disable-network-policy: true
+disable-kube-proxy: true
+```
+
+Then install the Gateway API CRDs and Cilium, using the versions pinned in the
+Application files so the two never drift:
+
+```bash
+GWAPI=$(yq '.spec.source.targetRevision' applications/gateway-api-crds/application.yaml)
+git clone --depth 1 --branch "$GWAPI" https://github.com/kubernetes-sigs/gateway-api.git /tmp/gateway-api
+kubectl apply --server-side --force-conflicts -f /tmp/gateway-api/config/crd/standard/
+
+CILIUM=$(yq '.spec.sources[0].targetRevision' applications/cilium/application.yaml)
+helm repo add cilium https://helm.cilium.io && helm repo update
+helm install cilium cilium/cilium --version "$CILIUM" --namespace kube-system \
+  -f deployments/cilium/values.yaml
+kubectl -n kube-system rollout status ds/cilium --timeout=5m
+kubectl get nodes   # Ready
+```
+
+If the node's DNS depends on Pi-hole (which only exists once the cluster is up),
+pre-pull the Cilium images first (`sudo k3s crictl pull <image>`; list them with
+`helm template cilium cilium/cilium --version "$CILIUM" -f deployments/cilium/values.yaml | grep image:`).
+
+### 2. Install Argo CD
 
 ```bash
 kubectl create namespace argocd
@@ -86,9 +122,10 @@ kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/st
 kubectl wait --for=condition=available --timeout=300s deployment/argocd-server -n argocd
 ```
 
-### 2. Create the required secrets
+### 3. Create the required secrets
 
 These are intentionally **not** in Git. See [SECRETS.md](SECRETS.md) for details.
+Create the namespace first if it doesn't exist yet (`kubectl create namespace <ns>`).
 
 | Secret | Namespace | Purpose |
 |--------|-----------|---------|
@@ -98,9 +135,9 @@ These are intentionally **not** in Git. See [SECRETS.md](SECRETS.md) for details
 | `renovate-github-app` | `renovate` | GitHub App creds for the Renovate operator |
 | `cloudflared-token` | `cloudflared` | Cloudflare Tunnel connector token (public access) |
 | `immich-db` | `immich` | Immich Postgres password (same as compose `.env`) |
-| `recyclarr-api-keys` | `media` | Radarr + Sonarr API keys for the TRaSH Guides sync |
+| `recyclarr-api-keys` | `media` | Keys `radarr` + `sonarr` (their API keys) and `server` (random, ≥32 chars: `openssl rand -hex 32`) for the TRaSH Guides sync |
 
-### 3. Deploy the root Application
+### 4. Deploy the root Application
 
 ```bash
 kubectl apply -f app-of-apps.yaml
@@ -109,7 +146,7 @@ kubectl apply -f app-of-apps.yaml
 Argo CD takes over management of itself and rolls out every component in
 sync-wave order.
 
-### 4. Access the Argo CD UI
+### 5. Access the Argo CD UI
 
 ```bash
 # Initial admin password
@@ -153,6 +190,10 @@ kubectl describe application <app-name> -n argocd
 kubectl get ciliumloadbalancerippools,ciliuml2announcementpolicies
 kubectl get svc -A | grep LoadBalancer
 kubectl -n kube-system exec ds/cilium -- cilium-dbg status --brief
+
+# Home Assistant returns 400 behind the Gateway: its HTTP settings are managed in
+# the HA UI (Settings > System > Network > HTTP server). Trust X-Forwarded-For
+# and list the pod CIDR (10.42.0.0/16) and the node IP as trusted proxies.
 
 # Gateway / certificate problems
 kubectl -n gateway get gateway,httproute,certificate

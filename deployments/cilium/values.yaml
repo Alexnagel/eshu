@@ -4,7 +4,7 @@
 #   - k3s network policy (NetworkPolicy)  -> k3s: --disable-network-policy
 #   - MetalLB            (LoadBalancer)   -> LB-IPAM + L2 announcements
 #   - Traefik            (ingress)        -> Gateway API (see deployments/gateway)
-# The k3s flags are set on the server itself, see MIGRATION.md.
+# The k3s flags are set on the server itself, see the Bootstrap section of the README.
 
 kubeProxyReplacement: true
 
