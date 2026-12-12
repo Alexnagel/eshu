@@ -31,3 +31,19 @@ data:
           - template: sonarr-quality-definition-series
           - template: sonarr-v4-quality-profile-web-2160p
           - template: sonarr-v4-custom-formats-web-2160p
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: recyclarr-settings
+  namespace: media
+data:
+  settings.yml: |
+    server:
+      schedule:
+        # Nightly sync (same time the old CronJob used); TRaSH guide changes
+        # land within a day. Evaluated in the TZ set on the container.
+        cron: "0 4 * * *"
+      logging:
+        # Text logs so `kubectl logs` is readable (v8 style).
+        format: text

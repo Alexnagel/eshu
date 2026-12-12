@@ -1,21 +1,27 @@
 controllers:
   recyclarr:
-    type: cronjob
-    cronjob:
-      # Nightly sync; TRaSH guide changes land within a day.
-      schedule: "0 4 * * *"
-      concurrencyPolicy: Forbid
-      successfulJobsHistory: 1
-      failedJobsHistory: 3
+    # Recyclarr v9 runs as a persistent server that syncs on its own schedule
+    # (server.schedule.cron in settings.yml, see configmap.yaml). It is no longer
+    # a CronJob: v9 ignores container args, so `args: [sync]` just errors out.
+    # Run a sync by hand with:
+    #   kubectl -n media exec deploy/recyclarr -- recyclarr sync
+    # One instance only (it holds the sync queue and state).
+    strategy: Recreate
     containers:
       app:
         image:
           repository: ghcr.io/recyclarr/recyclarr
           tag: 9.0.0
-        args:
-          - sync
         env:
           TZ: Europe/Brussels
+          # The v9 server refuses to start without its own API key (>= 32 chars).
+          # Unrelated to the Sonarr/Radarr keys; the in-container CLI reads the
+          # same variable. Create it with `openssl rand -hex 32` (see README).
+          RECYCLARR_API_KEY:
+            valueFrom:
+              secretKeyRef:
+                name: recyclarr-api-keys
+                key: server
           RADARR_API_KEY:
             valueFrom:
               secretKeyRef:
@@ -26,6 +32,26 @@ controllers:
               secretKeyRef:
                 name: recyclarr-api-keys
                 key: sonarr
+        probes:
+          # Built-in health endpoint on the management port (see the Docker docs).
+          liveness:
+            enabled: true
+            custom: true
+            spec:
+              httpGet:
+                path: /livez
+                port: 7983
+              initialDelaySeconds: 15
+              periodSeconds: 30
+              failureThreshold: 3
+          readiness:
+            enabled: true
+            custom: true
+            spec:
+              httpGet:
+                path: /livez
+                port: 7983
+              periodSeconds: 15
         resources:
           requests:
             cpu: 25m
@@ -58,3 +84,14 @@ persistence:
       recyclarr:
         app:
           - path: /config/configs
+  # v9 settings (schedule + log format). Separate from `configs` above: that
+  # ConfigMap is mounted as a directory and every file in it is loaded as a
+  # Recyclarr config, which settings.yml is not.
+  settings:
+    type: configMap
+    name: recyclarr-settings
+    advancedMounts:
+      recyclarr:
+        app:
+          - path: /config/settings.yml
+            subPath: settings.yml
