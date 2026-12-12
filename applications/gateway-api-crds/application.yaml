@@ -14,7 +14,7 @@ spec:
     # Upstream "standard" channel. Keep the version in step with what the Cilium
     # release in applications/cilium targets (Cilium 1.20.x -> Gateway API v1.6.x).
     repoURL: https://github.com/kubernetes-sigs/gateway-api.git
-    targetRevision: v1.6.3
+    targetRevision: v1.7.0
     path: config/crd/standard
 
   destination:
