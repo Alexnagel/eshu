@@ -14,7 +14,9 @@
   "prHourlyLimit": 0,
   "commitMessagePrefix": "⬆️",
   "semanticCommits": "enabled",
-  "dependencyDashboard": true,
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "labels": ["dependencies"],
   // Automerge everything except majors (see the major rule in packageRules,
   // which switches it back off). Merges only once the qualify checks pass.
@@ -43,6 +45,22 @@
   "packageRules": [
     {"matchDatasources": ["helm"], "groupName": "Helm charts"},
     {"matchUpdateTypes": ["major"], "automerge": false},
+    // Never let the network stack merge itself. A Cilium upgrade rolls the
+    // datapath of the only node, and the Gateway API CRDs must move together
+    // with the Cilium release (Cilium 1.20 targets Gateway API v1.6.x), so
+    // review them as one PR. These rules sit after the "Helm charts" group
+    // above so they win.
+    {
+      "matchPackageNames": ["cilium", "/kubernetes-sigs/gateway-api/"],
+      "groupName": "Cilium + Gateway API",
+      "automerge": false
+    },
+    // cert-manager issues the cluster's only TLS certificate.
+    {
+      "matchPackageNames": ["cert-manager"],
+      "groupName": "cert-manager",
+      "automerge": false
+    },
     // Postgres majors are NOT drop-in: the server refuses to start on a data
     // directory created by a different major version. Upgrading requires a
     // dump/restore of the data first, so never propose it as a routine bump.
