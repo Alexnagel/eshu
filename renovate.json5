@@ -14,7 +14,9 @@
   "prHourlyLimit": 0,
   "commitMessagePrefix": "⬆️",
   "semanticCommits": "enabled",
-  "dependencyDashboard": true,
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "labels": ["dependencies"],
   // Automerge everything except majors (see the major rule in packageRules,
   // which switches it back off). Merges only once the qualify checks pass.
