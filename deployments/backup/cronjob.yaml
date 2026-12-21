@@ -1,0 +1,107 @@
+# Nightly offsite backup to Hetzner Object Storage (restic, encrypted on the
+# node before upload). Needs the Secret `restic-s3`, see the README.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: restic
+  namespace: backup
+spec:
+  # After Immich's own database dump (02:00 UTC = 03:00 or 04:00 local)
+  schedule: "30 4 * * *"
+  timeZone: Europe/Brussels
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 21600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          nodeSelector:
+            kubernetes.io/hostname: eshu
+          initContainers:
+            - name: stage-sqlite
+              image: python:3.14.11-alpine3.25
+              command: ["python", "/scripts/stage-sqlite.py"]
+              # Root with read-only access to every app's files
+              securityContext: &securityContext
+                runAsUser: 0
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+                  add: ["DAC_READ_SEARCH"]
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 64Mi
+                limits:
+                  memory: 512Mi
+              volumeMounts: &volumeMounts
+                - name: scripts
+                  mountPath: /scripts
+                - name: staging
+                  mountPath: /staging
+                - name: cache
+                  mountPath: /cache
+                - name: tmp
+                  mountPath: /tmp
+                - name: config
+                  mountPath: /source/config
+                  readOnly: true
+                - name: pvc
+                  mountPath: /source/pvc
+                  readOnly: true
+                - name: immich
+                  mountPath: /source/immich
+                  readOnly: true
+          containers:
+            - name: restic
+              image: restic/restic:0.20.0
+              command: ["/bin/sh", "/scripts/backup.sh"]
+              env:
+                - name: RESTIC_REPOSITORY
+                  value: s3:https://nbg1.your-objectstorage.com/olokun/restic
+                - name: RESTIC_CACHE_DIR
+                  value: /cache
+                - name: AWS_DEFAULT_REGION
+                  value: nbg1
+                - name: TZ
+                  value: Europe/Brussels
+              envFrom:
+                - secretRef:
+                    name: restic-s3
+              securityContext: *securityContext
+              resources:
+                requests:
+                  cpu: 250m
+                  memory: 256Mi
+                limits:
+                  cpu: 2000m
+                  memory: 1Gi
+              volumeMounts: *volumeMounts
+          volumes:
+            - name: scripts
+              configMap:
+                name: backup-scripts
+            - name: staging
+              emptyDir: {}
+            - name: cache
+              emptyDir: {}
+            - name: tmp
+              emptyDir: {}
+            - name: config
+              hostPath:
+                path: /home/alex/.config
+                type: Directory
+            - name: pvc
+              hostPath:
+                path: /var/lib/rancher/k3s/storage
+                type: Directory
+            - name: immich
+              hostPath:
+                path: /mediamounts/hecate/immich
+                type: Directory

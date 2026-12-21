@@ -13,6 +13,7 @@ Application deploys everything else.
 ├── SECRETS.md                # How to create the secrets that must not live in Git
 ├── applications/             # One Argo CD Application per component (the "what")
 │   ├── argocd/               #   Argo CD (self-managed)
+│   ├── backup/               #   Nightly offsite backup (restic → Hetzner Object Storage)
 │   ├── cloudflared/          #   Cloudflare Tunnel (public access to selected services)
 │   ├── cilium/               #   Cilium (CNI, kube-proxy replacement, LoadBalancer, Gateway API controller)
 │   ├── cilium-config/        #   Cilium LB IP pool + L2 announcement policy
@@ -136,6 +137,7 @@ Create the namespace first if it doesn't exist yet (`kubectl create namespace <n
 | `cloudflared-token` | `cloudflared` | Cloudflare Tunnel connector token (public access) |
 | `immich-db` | `immich` | Immich Postgres password (same as compose `.env`) |
 | `recyclarr-api-keys` | `media` | Keys `radarr` + `sonarr` (their API keys) and `server` (random, ≥32 chars: `openssl rand -hex 32`) for the TRaSH Guides sync |
+| `restic-s3` | `backup` | `AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY` (Hetzner S3 key) and `RESTIC_PASSWORD`. Keep a copy outside the cluster: without the password the backups are unreadable |
 
 ### 4. Deploy the root Application
 
