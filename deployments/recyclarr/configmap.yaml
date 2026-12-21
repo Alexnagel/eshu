@@ -13,7 +13,8 @@ data:
   # See https://recyclarr.dev/guide/cf-groups/
   trash.yml: |
     radarr:
-      main:
+      # Instance names must be unique across Radarr and Sonarr.
+      radarr:
         base_url: http://radarr.media.svc.cluster.local:7878
         api_key: !env_var RADARR_API_KEY
         # Keep Radarr in sync with the guide: drop formats that Recyclarr
@@ -30,7 +31,7 @@ data:
               enabled: true
 
     sonarr:
-      main:
+      sonarr:
         base_url: http://sonarr.media.svc.cluster.local:8989
         api_key: !env_var SONARR_API_KEY
         delete_old_custom_formats: true
