@@ -1,0 +1,114 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backup-scripts
+  namespace: backup
+data:
+  # Copying a live SQLite file can yield a corrupt backup, so take a consistent
+  # copy of every database through SQLite's online backup API. restic then skips
+  # the live files (excludes.txt) and backs up these copies instead.
+  stage-sqlite.py: |
+    import os, shutil, sqlite3, sys
+    from urllib.parse import quote
+
+    SOURCE, STAGING = "/source", "/staging"
+    SUFFIXES = (".db", ".sqlite3")
+    # Logs and leftovers, not worth restoring
+    SKIP = {"logs.db", "pihole-FTL.db", "gravity_old.db"}
+    # Only the volumes backup.sh backs up (Immich's database is Postgres)
+    ROOTS = ("config", "pvc")
+    PVCS = ("_homeassistant_homeassistant", "_homeassistant_homeassistant-matter-data",
+            "_pihole_pihole", "_plex_pms-config-plex-plex-media-server-0")
+
+    def stage(src, dst):
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        with open(src, "rb") as f:
+            if f.read(16) != b"SQLite format 3\0":
+                shutil.copyfile(src, dst)
+                return
+        source = sqlite3.connect(f"file:{quote(src)}?mode=ro", uri=True, timeout=60)
+        target = sqlite3.connect(dst)
+        try:
+            source.backup(target)
+        finally:
+            target.close()
+            source.close()
+
+    failed = False
+    for root in ROOTS:
+        for top in sorted(os.listdir(f"{SOURCE}/{root}")):
+            if root == "pvc" and not top.endswith(PVCS):
+                continue
+            for folder, _, files in os.walk(f"{SOURCE}/{root}/{top}"):
+                for name in files:
+                    if not name.endswith(SUFFIXES) or name in SKIP:
+                        continue
+                    src = os.path.join(folder, name)
+                    try:
+                        stage(src, STAGING + src[len(SOURCE):])
+                        print("staged", src, flush=True)
+                    except Exception as error:
+                        failed = True
+                        print("FAILED", src, error, file=sys.stderr, flush=True)
+    sys.exit(failed)
+
+  excludes.txt: |
+    # Live SQLite files: consistent copies are in /staging
+    /source/**/*.db
+    /source/**/*.db-shm
+    /source/**/*.db-wal
+    /source/**/*.db-journal
+    /source/**/*.sqlite3
+    /source/**/*.sqlite3-shm
+    /source/**/*.sqlite3-wal
+    /source/**/*.sqlite3-journal
+    # Regenerated or downloaded again by the apps
+    /source/config/*/logs
+    /source/config/*/MediaCover
+    /source/pvc/*_plex_*/**/Plex Media Server/Cache
+    /source/pvc/*_plex_*/**/Plex Media Server/Codecs
+    /source/pvc/*_plex_*/**/Plex Media Server/Crash Reports
+    /source/pvc/*_plex_*/**/Plex Media Server/Logs
+    /source/pvc/*_plex_*/**/Plex Media Server/Media
+    /source/pvc/*_plex_*/**/Plex Media Server/Metadata
+    /source/pvc/*_plex_*/**/Plex Media Server/Updates
+    # Plex's own dated database copies
+    /source/pvc/*_plex_*/**/Databases/*.db-20*
+
+  backup.sh: |
+    set -eu
+
+    # /mediamounts/hecate is a separate mount: never record an empty library
+    # as a good backup when it is missing.
+    [ -f /source/immich/backups/.immich ] || { echo "Immich library not mounted"; exit 1; }
+    # Immich dumps its own Postgres database into backups/ every night.
+    [ -n "$(find /source/immich/backups -name '*.sql.gz' -size +0 -mmin -1560)" ] \
+      || { echo "No Immich database dump from the last 26 hours"; exit 1; }
+
+    # Exit code 10 = the repository does not exist yet (first run)
+    code=0
+    restic cat config >/dev/null || code=$?
+    case $code in
+      0) ;;
+      10) restic init ;;
+      *) exit "$code" ;;
+    esac
+
+    restic unlock   # removes stale locks only
+    # Missing paths make restic exit non-zero, which fails the job.
+    restic backup --host eshu --exclude-file /scripts/excludes.txt \
+      /staging \
+      /source/immich/upload /source/immich/library /source/immich/profile /source/immich/backups \
+      /source/config/sonarr /source/config/radarr /source/config/sabnzbd /source/config/overseerr \
+      /source/pvc/*_homeassistant_homeassistant \
+      /source/pvc/*_homeassistant_homeassistant-matter-data \
+      /source/pvc/*_pihole_pihole \
+      /source/pvc/*_plex_pms-config-plex-plex-media-server-0
+
+    restic forget --host eshu --group-by host \
+      --keep-daily 7 --keep-weekly 4 --keep-monthly 12
+
+    if [ "$(date +%u)" = 7 ]; then
+      restic prune
+      restic check --read-data-subset=5%
+    fi
