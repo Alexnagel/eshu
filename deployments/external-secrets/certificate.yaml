@@ -1,0 +1,58 @@
+# TLS for the Bitwarden SDK server. ESO only talks to it over HTTPS, and the
+# traffic stays inside the cluster, so a private CA is enough.
+#
+# Long-lived on purpose: nothing restarts the SDK server when its certificate
+# is renewed.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: bitwarden-selfsigned
+  namespace: external-secrets
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: bitwarden-ca
+  namespace: external-secrets
+spec:
+  isCA: true
+  commonName: bitwarden-sdk-server-ca
+  secretName: bitwarden-ca
+  duration: 87600h # 10 years
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Never
+  issuerRef:
+    kind: Issuer
+    name: bitwarden-selfsigned
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: bitwarden-ca
+  namespace: external-secrets
+spec:
+  ca:
+    secretName: bitwarden-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: bitwarden-tls-certs
+  namespace: external-secrets
+spec:
+  # Name is hardcoded in the bitwarden-sdk-server chart
+  secretName: bitwarden-tls-certs
+  duration: 86400h # just under the CA's 10 years
+  dnsNames:
+    - bitwarden-sdk-server.external-secrets.svc.cluster.local
+    - bitwarden-sdk-server.external-secrets.svc
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    kind: Issuer
+    name: bitwarden-ca
