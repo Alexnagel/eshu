@@ -10,7 +10,6 @@ Application deploys everything else.
 .
 ├── app-of-apps.yaml          # Root Application — deploys every applications/*/application.yaml
 ├── renovate.json5            # Renovate config (dependency update PRs)
-├── SECRETS.md                # How to create the secrets that must not live in Git
 ├── applications/             # One Argo CD Application per component (the "what")
 │   ├── argocd/               #   Argo CD (self-managed)
 │   ├── backup/               #   Nightly offsite backup (restic → Hetzner Object Storage)
@@ -19,6 +18,8 @@ Application deploys everything else.
 │   ├── cilium-config/        #   Cilium LB IP pool + L2 announcement policy
 │   ├── gateway-api-crds/     #   Gateway API CRDs (upstream standard channel)
 │   ├── cert-manager/         #   cert-manager (Let's Encrypt via Cloudflare DNS-01)
+│   ├── external-secrets/     #   External Secrets Operator (secrets from Bitwarden)
+│   ├── external-secrets-config/ # ClusterSecretStore for Bitwarden Secrets Manager
 │   ├── gateway/              #   Shared Gateway, wildcard Certificate, ClusterIssuers
 │   ├── nvidia-device-plugin/ #   NVIDIA device plugin (GPU scheduling)
 │   ├── homeassistant/        #   Home Assistant (home automation)
@@ -49,10 +50,11 @@ configuration those Applications point at via a multi-source `$values` reference
   cluster continuously converges to what is in Git on the `main` branch.
 - **Sync waves** order the rollout:
   - **Wave 0**: Gateway API CRDs (and every app without a wave)
-  - **Wave 1**: Cilium, NVIDIA device plugin, Renovate
+  - **Wave 1**: Cilium, NVIDIA device plugin
   - **Wave 2**: Cilium IP pool / L2 policy, cert-manager
-  - **Wave 4**: Gateway (issuers, wildcard certificate, the shared Gateway),
-    Pi-hole, Plex
+  - **Wave 3**: External Secrets Operator
+  - **Wave 4**: Bitwarden secret store, Gateway (issuers, wildcard certificate, the shared Gateway),
+    Pi-hole, Plex, Renovate and the other apps that need secrets
   Argo CD is configured (see `deployments/argocd/values.yaml`) to consider child
   Application health, so a wave waits for the previous one to become Healthy.
 - **Cilium** is the CNI, replaces kube-proxy, hands out LoadBalancer IPs from
@@ -125,19 +127,35 @@ kubectl wait --for=condition=available --timeout=300s deployment/argocd-server -
 
 ### 3. Create the required secrets
 
-These are intentionally **not** in Git. See [SECRETS.md](SECRETS.md) for details.
-Create the namespace first if it doesn't exist yet (`kubectl create namespace <ns>`).
+App secrets live in Bitwarden Secrets Manager. The External Secrets Operator
+syncs them into the cluster, using the `externalsecret.yaml` in each
+`deployments/<app>/`. Only what ESO itself or Argo CD needs is created by hand:
 
 | Secret | Namespace | Purpose |
 |--------|-----------|---------|
+| `bitwarden-access-token` | `external-secrets` | Key `token`: access token of the Bitwarden machine account |
 | `eshu-repo` | `argocd` | Repo access (only if the repo is private) |
-| `cloudflare-api-token` | `cert-manager` | Cloudflare DNS-01 token for ACME TLS |
-| `pihole-password` | `pihole` | Pi-hole admin password |
-| `renovate-github-app` | `renovate` | GitHub App creds for the Renovate operator |
-| `cloudflared-token` | `cloudflared` | Cloudflare Tunnel connector token (public access) |
-| `immich-db` | `immich` | Immich Postgres password (same as compose `.env`) |
-| `recyclarr-api-keys` | `media` | Keys `radarr` + `sonarr` (their API keys) and `server` (random, ≥32 chars: `openssl rand -hex 32`) for the TRaSH Guides sync |
-| `restic-s3` | `backup` | `AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY` (Hetzner S3 key) and `RESTIC_PASSWORD`. Keep a copy outside the cluster: without the password the backups are unreadable |
+
+```bash
+kubectl create namespace external-secrets
+# zsh: prompts for the token, so it stays out of the shell history
+read -rs "T?Token: " && kubectl -n external-secrets create secret generic bitwarden-access-token --from-literal=token="$T"; unset T
+```
+
+These must exist in the Bitwarden project, each with a unique name:
+
+| Bitwarden secret | Kubernetes Secret (namespace) | Purpose |
+|------------------|-------------------------------|---------|
+| `cloudflare-api-token` | `cloudflare-api-token` (`cert-manager`) | Cloudflare DNS-01 token for ACME TLS |
+| `cloudflared-token` | `cloudflared-token` (`cloudflared`) | Cloudflare Tunnel connector token (public access) |
+| `pihole-password` | `pihole-password` (`pihole`) | Pi-hole admin password |
+| `immich-db-password` | `immich-db` (`immich`) | Immich Postgres password (same as compose `.env`) |
+| `recyclarr-radarr`, `recyclarr-sonarr`, `recyclarr-server` | `recyclarr-api-keys` (`media`) | Radarr and Sonarr API keys, and a random server key (≥32 chars: `openssl rand -hex 32`) |
+| `renovate-app-id`, `renovate-installation-id`, `renovate-private-key` | `renovate-github-app` (`renovate`) | GitHub App creds for the Renovate operator |
+| `restic-aws-access-key-id`, `restic-aws-secret-access-key`, `restic-password` | `restic-s3` (`backup`) | Hetzner S3 key and restic password. Without the password the backups are unreadable |
+
+Pods that read a secret as an environment variable need a restart to pick up a
+changed value.
 
 ### 4. Deploy the root Application
 
@@ -196,6 +214,10 @@ kubectl -n kube-system exec ds/cilium -- cilium-dbg status --brief
 # Home Assistant returns 400 behind the Gateway: its HTTP settings are managed in
 # the HA UI (Settings > System > Network > HTTP server). Trust X-Forwarded-For
 # and list the pod CIDR (10.42.0.0/16) and the node IP as trusted proxies.
+
+# Secrets not syncing from Bitwarden
+kubectl get clustersecretstore
+kubectl get externalsecret -A
 
 # Gateway / certificate problems
 kubectl -n gateway get gateway,httproute,certificate
