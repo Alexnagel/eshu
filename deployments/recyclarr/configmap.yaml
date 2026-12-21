@@ -5,32 +5,42 @@ metadata:
   namespace: media
 data:
   # Mounted at /config/configs/ — Recyclarr auto-loads every YAML file there.
-  # Templates come from https://github.com/recyclarr/config-templates
-  # (TRaSH Guides). Max-quality tier: 4K remuxes for movies, 2160p WEB for TV.
+  # Guide-backed quality profiles from the TRaSH Guides (the old
+  # `include: - template:` files were removed in Recyclarr v8). Max-quality tier:
+  # 4K remuxes for movies, 2160p WEB for TV. The guide's default custom format
+  # groups (audio, HDR, streaming services, unwanted, ...) sync automatically;
+  # use `custom_format_groups` to opt in or out of any of them.
+  # See https://recyclarr.dev/guide/cf-groups/
   trash.yml: |
     radarr:
       main:
         base_url: http://radarr.media.svc.cluster.local:7878
         api_key: !env_var RADARR_API_KEY
-        # Keep Radarr in sync with the guide: drop/replace formats that
-        # Recyclarr manages, so removals in TRaSH propagate here too.
+        # Keep Radarr in sync with the guide: drop formats that Recyclarr
+        # manages, so removals in TRaSH propagate here too.
         delete_old_custom_formats: true
-        replace_existing_custom_formats: true
-        include:
-          - template: radarr-quality-definition-movie
-          - template: radarr-quality-profile-remux-web-2160p
-          - template: radarr-custom-formats-remux-web-2160p
+        quality_definition:
+          type: movie
+        quality_profiles:
+          # `name` is explicit because Recyclarr's state is an emptyDir: after a
+          # restart it finds the existing profile by name again.
+          - trash_id: fd161a61e3ab826d3a22d53f935696dd
+            name: Remux + WEB 2160p
+            reset_unmatched_scores:
+              enabled: true
 
     sonarr:
       main:
         base_url: http://sonarr.media.svc.cluster.local:8989
         api_key: !env_var SONARR_API_KEY
         delete_old_custom_formats: true
-        replace_existing_custom_formats: true
-        include:
-          - template: sonarr-quality-definition-series
-          - template: sonarr-v4-quality-profile-web-2160p
-          - template: sonarr-v4-custom-formats-web-2160p
+        quality_definition:
+          type: series
+        quality_profiles:
+          - trash_id: d1498e7d189fbe6c7110ceaabb7473e6
+            name: WEB-2160p
+            reset_unmatched_scores:
+              enabled: true
 ---
 apiVersion: v1
 kind: ConfigMap
