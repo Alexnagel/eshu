@@ -1,0 +1,46 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: external-secrets
+  namespace: argocd
+  annotations:
+    # After cert-manager (wave 2), which issues the SDK server's certificate,
+    # and before every app that reads its secrets through ESO (wave 4).
+    argocd.argoproj.io/sync-wave: "3"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    - repoURL: https://charts.external-secrets.io
+      chart: external-secrets
+      targetRevision: 3.0.0
+      helm:
+        releaseName: external-secrets
+        valueFiles:
+          - $values/deployments/external-secrets/values.yaml
+    - repoURL: https://github.com/Alexnagel/eshu.git
+      targetRevision: main
+      ref: values
+    - repoURL: https://github.com/Alexnagel/eshu.git
+      targetRevision: main
+      path: deployments/external-secrets
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: external-secrets
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      # The CRDs are too large for client-side apply's annotation.
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m

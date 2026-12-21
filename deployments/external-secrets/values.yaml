@@ -1,0 +1,7 @@
+# External Secrets Operator: syncs secrets from Bitwarden Secrets Manager into
+# Kubernetes Secrets. The store itself lives in deployments/external-secrets-config.
+
+# HTTPS wrapper around the Bitwarden SDK that ESO's Bitwarden provider talks to.
+# Mounts the Secret `bitwarden-tls-certs`, see certificate.yaml.
+bitwarden-sdk-server:
+  enabled: true
