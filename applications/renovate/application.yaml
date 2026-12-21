@@ -4,7 +4,8 @@ metadata:
   name: renovate
   namespace: argocd
   annotations:
-    argocd.argoproj.io/sync-wave: "1"
+    # After external-secrets (wave 3), which provides the GitHub App secret.
+    argocd.argoproj.io/sync-wave: "4"
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
