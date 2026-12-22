@@ -1,7 +1,32 @@
 controllers:
   seerr:
-    # SQLite config on a hostPath — never run two instances
+    # SQLite config on a node-local volume — never run two instances
     strategy: Recreate
+    initContainers:
+      # TEMPORARY: copies the config from the old hostPath to the new volume,
+      # once. Remove together with `old-config` below when the move is settled.
+      migrate:
+        image:
+          repository: docker.io/library/busybox
+          tag: 1.38.0
+        command: ["/bin/sh", "-euc"]
+        args:
+          - |
+            [ -e /new/.migrated ] && { echo "already migrated"; exit 0; }
+            [ -s /old/settings.json ] || { echo "old config not found"; exit 1; }
+            cd /old
+            for f in * .[!.]*; do
+              [ -e "$f" ] || continue
+              rm -rf "/new/$f"
+              cp -a "$f" /new/
+              diff -r "$f" "/new/$f"
+            done
+            touch /new/.migrated
+            echo "migrated"
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+          runAsNonRoot: true
     containers:
       app:
         image:
@@ -13,9 +38,8 @@ controllers:
           LOG_LEVEL: debug
           TZ: Europe/Brussels
           PORT: "5055"
-        # Seerr runs as the node user (1000) — the config dir on the host
-        # must be owned by 1000:1000 (chown before first start when
-        # migrating from the lscr overseerr container, which used uid 911).
+        # Seerr runs as the node user (1000); fsGroup below makes the volume
+        # writable for it.
         securityContext:
           runAsUser: 1000
           runAsGroup: 1000
@@ -31,6 +55,9 @@ controllers:
 defaultPodOptions:
   nodeSelector:
     kubernetes.io/hostname: eshu
+  securityContext:
+    fsGroup: 1000
+    fsGroupChangePolicy: OnRootMismatch
 
 service:
   app:
@@ -41,10 +68,23 @@ service:
 
 persistence:
   config:
+    # See pvc.yaml; backed up by backup.yaml
+    type: persistentVolumeClaim
+    existingClaim: seerr
+    advancedMounts:
+      seerr:
+        app:
+          # The official seerr image keeps its config in /app/config
+          # (the lscr overseerr image used /config)
+          - path: /app/config
+        migrate:
+          - path: /new
+  old-config:
     type: hostPath
-    # Existing overseerr config — Seerr migrates it in place
     hostPath: /home/alex/.config/overseerr
-    globalMounts:
-      # The official seerr image keeps its config in /app/config
-      # (the lscr overseerr image used /config)
-      - path: /app/config
+    hostPathType: Directory
+    advancedMounts:
+      seerr:
+        migrate:
+          - path: /old
+            readOnly: true
