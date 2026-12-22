@@ -1,0 +1,42 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: volsync
+  namespace: argocd
+  annotations:
+    # After the snapshot CRDs (wave 2), before the apps whose backups it runs
+    # (wave 4).
+    argocd.argoproj.io/sync-wave: "3"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    - repoURL: https://backube.github.io/helm-charts/
+      chart: volsync
+      targetRevision: 0.17.0
+      helm:
+        releaseName: volsync
+        valueFiles:
+          - $values/deployments/volsync/values.yaml
+    - repoURL: https://github.com/Alexnagel/eshu.git
+      targetRevision: main
+      ref: values
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: volsync-system
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m

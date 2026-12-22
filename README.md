@@ -31,6 +31,7 @@ Application deploys everything else.
 │   ├── seerr/                #   Seerr (requests)     → media namespace
 │   ├── snapshot-controller/  #   Volume snapshot CRDs + controller
 │   ├── topolvm/              #   TopoLVM (LVM volumes with snapshots, for app data)
+│   ├── volsync/              #   VolSync (per-app volume backups to Hetzner)
 │   ├── sabnzbd/              #   SABnzbd (usenet)     → media namespace
 │   ├── recyclarr/            #   TRaSH Guides sync (CronJob) → media namespace
 │   └── renovate/             #   Renovate operator
@@ -54,7 +55,7 @@ configuration those Applications point at via a multi-source `$values` reference
   - **Wave 0**: Gateway API CRDs (and every app without a wave)
   - **Wave 1**: Cilium, NVIDIA device plugin
   - **Wave 2**: Cilium IP pool / L2 policy, cert-manager, snapshot controller
-  - **Wave 3**: External Secrets Operator, TopoLVM
+  - **Wave 3**: External Secrets Operator, TopoLVM, VolSync
   - **Wave 4**: Bitwarden secret store, Gateway (issuers, wildcard certificate, the shared Gateway),
     Pi-hole, Plex, Renovate and the other apps that need secrets
   Argo CD is configured (see `deployments/argocd/values.yaml`) to consider child
