@@ -29,6 +29,8 @@ Application deploys everything else.
 │   ├── sonarr/               #   Sonarr (TV)          → media namespace
 │   ├── radarr/               #   Radarr (movies)      → media namespace
 │   ├── seerr/                #   Seerr (requests)     → media namespace
+│   ├── snapshot-controller/  #   Volume snapshot CRDs + controller
+│   ├── topolvm/              #   TopoLVM (LVM volumes with snapshots, for app data)
 │   ├── sabnzbd/              #   SABnzbd (usenet)     → media namespace
 │   ├── recyclarr/            #   TRaSH Guides sync (CronJob) → media namespace
 │   └── renovate/             #   Renovate operator
@@ -51,8 +53,8 @@ configuration those Applications point at via a multi-source `$values` reference
 - **Sync waves** order the rollout:
   - **Wave 0**: Gateway API CRDs (and every app without a wave)
   - **Wave 1**: Cilium, NVIDIA device plugin
-  - **Wave 2**: Cilium IP pool / L2 policy, cert-manager
-  - **Wave 3**: External Secrets Operator
+  - **Wave 2**: Cilium IP pool / L2 policy, cert-manager, snapshot controller
+  - **Wave 3**: External Secrets Operator, TopoLVM
   - **Wave 4**: Bitwarden secret store, Gateway (issuers, wildcard certificate, the shared Gateway),
     Pi-hole, Plex, Renovate and the other apps that need secrets
   Argo CD is configured (see `deployments/argocd/values.yaml`) to consider child
@@ -157,7 +159,21 @@ These must exist in the Bitwarden project, each with a unique name:
 Pods that read a secret as an environment variable need a restart to pick up a
 changed value.
 
-### 4. Deploy the root Application
+### 4. Create the storage pool for TopoLVM
+
+App data lives on LVM thin volumes in the free space of the node's `ubuntu-vg`.
+Create the pool once, on the node (`sudo vgs` shows the free space):
+
+```bash
+sudo apt install thin-provisioning-tools
+sudo lvcreate --type thin-pool -L 60G -n k8s-thin ubuntu-vg
+```
+
+Keep an eye on how full it is (`Data%` and `Meta%` in `sudo lvs`): when the pool
+runs out, writes fail on every volume. Grow it with
+`sudo lvextend -L +20G ubuntu-vg/k8s-thin`.
+
+### 5. Deploy the root Application
 
 ```bash
 kubectl apply -f app-of-apps.yaml
@@ -166,7 +182,7 @@ kubectl apply -f app-of-apps.yaml
 Argo CD takes over management of itself and rolls out every component in
 sync-wave order.
 
-### 5. Access the Argo CD UI
+### 6. Access the Argo CD UI
 
 ```bash
 # Initial admin password
