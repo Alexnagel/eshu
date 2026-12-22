@@ -1,0 +1,42 @@
+# TopoLVM: LVM-backed volumes with snapshots, for app config and databases.
+# Uses the thin pool `k8s-thin` in the node's `ubuntu-vg`, created by hand (see
+# the README). The rest of the volume group is not touched.
+lvmd:
+  deviceClasses:
+    - name: nvme
+      volume-group: ubuntu-vg
+      default: true
+      type: thin
+      thin-pool:
+        name: k8s-thin
+        # Volumes may add up to more than the pool; only written data counts.
+        # Watch the pool: when it is full, writes fail on every volume.
+        overprovision-ratio: 5.0
+
+# Single node: one controller, and no disruption budget that would block a drain
+controller:
+  replicaCount: 1
+  podDisruptionBudget:
+    enabled: false
+
+storageClasses:
+  # For app data. Retain: deleting a PVC by accident keeps the volume.
+  - name: topolvm
+    storageClass:
+      # Not xfs: a snapshot shares its UUID with the original, which xfs rejects by default
+      fsType: ext4
+      reclaimPolicy: Retain
+      volumeBindingMode: WaitForFirstConsumer
+      allowVolumeExpansion: true
+      additionalParameters:
+        topolvm.io/device-class: nvme
+  # For throwaway volumes, such as VolSync's nightly copies and caches. These
+  # must be Delete, or every backup would leave a volume behind in the pool.
+  - name: topolvm-temp
+    storageClass:
+      fsType: ext4
+      reclaimPolicy: Delete
+      volumeBindingMode: WaitForFirstConsumer
+      allowVolumeExpansion: true
+      additionalParameters:
+        topolvm.io/device-class: nvme

@@ -1,0 +1,5 @@
+# Volume snapshot CRDs + controller. k3s does not ship them; TopoLVM (snapshots)
+# and VolSync (backups) rely on them.
+installCRDs: true
+# Removing the CRDs would delete every snapshot with them
+keepCRDs: true
