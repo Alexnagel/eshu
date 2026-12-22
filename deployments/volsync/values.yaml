@@ -1,0 +1,11 @@
+# VolSync: nightly restic backups of app volumes to Hetzner Object Storage.
+# Each app declares its own in deployments/<app>/backup.yaml.
+manageCRDs: true
+
+# One small operator on one node; the backups themselves run as separate pods
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 512Mi

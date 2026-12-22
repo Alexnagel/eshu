@@ -61,9 +61,9 @@
       "groupName": "cert-manager",
       "automerge": false
     },
-    // Every app's data sits on TopoLVM, so review storage updates by hand.
+    // Every app's data and backups depend on these, so review updates by hand.
     {
-      "matchPackageNames": ["topolvm", "snapshot-controller"],
+      "matchPackageNames": ["topolvm", "snapshot-controller", "volsync"],
       "groupName": "Storage",
       "automerge": false
     },
