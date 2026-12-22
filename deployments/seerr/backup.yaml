@@ -1,0 +1,58 @@
+# Nightly backup of the seerr volume: VolSync snapshots it and uploads the
+# snapshot with restic to its own repository in the Hetzner bucket.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: seerr-volsync
+  namespace: media
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: bitwarden
+  target:
+    name: seerr-volsync
+    template:
+      data:
+        RESTIC_REPOSITORY: s3:https://nbg1.your-objectstorage.com/olokun/volsync/seerr
+        RESTIC_PASSWORD: "{{ .password }}"
+        AWS_ACCESS_KEY_ID: "{{ .accessKey }}"
+        AWS_SECRET_ACCESS_KEY: "{{ .secretKey }}"
+        AWS_DEFAULT_REGION: nbg1
+  data:
+    - secretKey: password
+      remoteRef:
+        key: restic-password
+    - secretKey: accessKey
+      remoteRef:
+        key: restic-aws-access-key-id
+    - secretKey: secretKey
+      remoteRef:
+        key: restic-aws-secret-access-key
+---
+apiVersion: volsync.backube/v1alpha1
+kind: ReplicationSource
+metadata:
+  name: seerr
+  namespace: media
+spec:
+  sourcePVC: seerr
+  trigger:
+    schedule: "0 2 * * *" # UTC
+  restic:
+    repository: seerr-volsync
+    copyMethod: Snapshot
+    volumeSnapshotClassName: topolvm
+    storageClassName: topolvm-temp
+    cacheStorageClassName: topolvm-temp
+    cacheCapacity: 1Gi
+    # Seerr's files belong to uid 1000
+    moverSecurityContext:
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+    pruneIntervalDays: 7
+    retain:
+      daily: 7
+      weekly: 4
+      monthly: 12
