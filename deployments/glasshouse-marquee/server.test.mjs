@@ -18,10 +18,32 @@ test('lists what is being watched, with episode and progress, and never the toke
   assert.ok(Math.abs(a.progress - .62) < .001); assert.equal(b.episode, null); assert.deepEqual([next.progress, next.left], [0, null]);
   assert.ok(!JSON.stringify(r.body).includes('test-token')); assert.ok(st.log.every((l) => !l.query.includes('test-token')));
 });
+test('lists recently added shows, seasons, episodes and films', async (t) => {
+  const { get, url } = await setup(t), { tv, films } = (await get(LIST)).body;
+  assert.deepEqual(tv.map((x) => [x.title, x.group, x.episode, x.minutes]), [
+    ['Northlight', { season: null, episodes: 17 }, null, null], ['Paper Tigers', { season: 3, episodes: 8 }, null, null], ['Undertow', null, { season: 1, number: 2, title: 'Slack Water' }, 45]]);
+  assert.equal(films.length, 5); assert.equal(films[0].title, 'Low Tide'); assert.equal((await fetch(url + films[0].art)).status, 200);
+});
+test('recently added failing keeps its last titles and never blocks Continue Watching', async (t) => {
+  const { get, st } = await setup(t, { mode: 'norecent' }, { ttl: 0 }), a = (await get(LIST)).body;
+  assert.deepEqual([a.items.length, a.tv.length, a.films.length], [8, 0, 0]);
+  st.mode = 'ok'; await get(LIST); st.mode = 'norecent';
+  const b = (await get(LIST)).body; assert.deepEqual([b.items.length, b.tv.length, b.films.length], [8, 3, 5]);
+});
+test('a whole show counts as started when one of its episodes plays', async (t) => {
+  const { get, st } = await setup(t, { silent: true, playing: '555' }, { startWait: 100 });
+  assert.equal((await get('/v1/play/201', POST)).status, 200);
+  assert.match(st.log.find((l) => l.path === '/playQueues').query, /metadata%2F555&/); // first unseen, specials skipped
+});
+test('a season resumes the episode being watched', async (t) => {
+  const { get, st } = await setup(t); await get('/v1/play/204', POST);
+  assert.match(st.log.find((l) => l.path === '/playQueues').query, /metadata%2F556&/);
+  assert.equal(new URL(st.log.at(-1).query, 'http://x').searchParams.get('offset'), '7000');
+});
 test('asks Plex once within the cache time, also for simultaneous requests', async (t) => {
   const { get, st } = await setup(t);
   await Promise.all([get(LIST), get(LIST)]); await get(LIST);
-  assert.equal(st.log.length, 1);
+  assert.equal(st.log.length, 3); // one for each row
 });
 test('serves the last list when Plex goes down, and says so', async (t) => {
   const { get, st } = await setup(t, {}, { ttl: 0 }); await get(LIST); st.mode = 'down';
@@ -49,6 +71,11 @@ test('starts a title once the TV app shows up, at the address the TV can reach',
 test('resumes where watching stopped, even if the queue does not say', async (t) => {
   const { get, st } = await setup(t); await get('/v1/play/103', POST);
   assert.equal(new URL(st.log.at(-1).query, 'http://x').searchParams.get('offset'), String(Math.round(.31 * 48 * 60000)));
+});
+test('an app that starts but never answers counts as started, one that does not start fails', async (t) => {
+  const { get, st } = await setup(t, { silent: true, playing: '100' }, { startWait: 100 });
+  assert.equal((await get('/v1/play/100', POST)).status, 200);
+  st.playing = null; assert.equal((await get('/v1/play/100', POST)).body.error, 'plex_unavailable');
 });
 test('refuses playback without the header, for unknown titles, or with no TV', async (t) => {
   const { get } = await setup(t, { clientsAfter: 999 });
