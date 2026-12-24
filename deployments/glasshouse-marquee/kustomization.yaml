@@ -1,0 +1,20 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Plex Watchlist for the TV's home screen (Glasshouse Marquee). Holds the Plex
+# token, so the TV and its open dashboard never do.
+namespace: glasshouse-marquee
+
+resources:
+  - deployment.yaml
+  - service.yaml
+  - externalsecret.yaml
+
+configMapGenerator:
+  # The whole app: one file, Node standard library only. A change gives the
+  # ConfigMap a new name, which restarts the pod. The other .mjs files here are
+  # not deployed: tests (node --test server.test.mjs), the pretend Plex they
+  # use, and login.mjs, which gets the token for Bitwarden.
+  - name: glasshouse-marquee-app
+    files:
+      - server.mjs
