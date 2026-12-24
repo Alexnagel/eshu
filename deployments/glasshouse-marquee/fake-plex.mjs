@@ -1,4 +1,4 @@
-// A stand-in for plex.tv and a Plex server, with invented titles and generated pictures.
+// A stand-in for a Plex server, with invented titles and generated pictures.
 import http from 'node:http';
 import zlib from 'node:zlib';
 const T = [
@@ -12,10 +12,11 @@ const T = [
   ['Glass Summer', 'movie', 2024, 93, 12, 'Three friends, one greenhouse and a heatwave.'],
   ['Undertow', 'show', 2023, 0, 215, 'A diver finds a door on the sea bed, and it is locked from the inside.'],
   ['Second Winter', 'movie', 2025, 118, 255, 'The snow came back in June.']];
-export const items = T.map(([title, type, year, min, hue, summary], i) => ({
-  ratingKey: 'k' + i, guid: `plex://${type}/k${i}`, title, type, year, summary, duration: min * 60000 || undefined, childCount: type === 'show' ? 1 + i % 3 : undefined,
-  contentRating: '12', Genre: [{ tag: ['Drama', 'Mystery', 'Adventure'][i % 3] }],
-  Image: [{ type: 'coverPoster', url: `https://img.test/${i}/poster` }, { type: 'background', url: `https://img.test/${i}/art` }] }));
+// The first is an episode part-way through; every fourth is a next episode not started yet.
+export const active = [[8, 'episode', .62], [3, 'movie', .31], [2, 'movie', .5], [4, 'episode', 0], [9, 'movie', .87], [1, 'episode', .12], [6, 'movie', .44], [0, 'episode', 0]].map(([i, type, done]) => ({
+  ratingKey: String(100 + i), type, title: type === 'episode' ? 'The Second Door' : T[i][0], grandparentTitle: type === 'episode' ? T[i][0] : undefined,
+  parentIndex: type === 'episode' ? 2 : undefined, index: type === 'episode' ? 4 : undefined, year: T[i][2], summary: T[i][5], duration: 48 * 60000, viewOffset: Math.round(done * 48 * 60000) || undefined,
+  thumb: `/library/metadata/${i}/${type === 'episode' ? 'art' : 'poster'}/1`, grandparentThumb: type === 'episode' ? `/library/metadata/${i}/poster/1` : undefined, art: `/library/metadata/${i}/art/1` }));
 const hsl = (h, s, l) => [0, 8, 4].map((n) => { const k = (n + h / 30) % 12; return 255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1))); });
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 export function png(w, h, hue, seed) {
@@ -46,14 +47,13 @@ export function fakePlex(state) {
     const fail = (s) => { res.statusCode = s; res.end(); };
     if (state.mode === 'down') return fail(500);
     if (state.mode === 'revoked' || req.headers['x-plex-token'] !== 'test-token') return fail(401);
-    if (p === '/library/sections/watchlist/all') return send({ Metadata: state.mode === 'empty' ? [] : items });
-    if (p === '/library/all') { const i = items.findIndex((m) => m.guid === q.get('guid')); return send({ Metadata: i >= 0 && i % 3 !== 2 ? [{ ratingKey: 100 + i }] : [] }); }
+    if (p === '/hubs/continueWatching/items') return send({ Metadata: state.mode === 'empty' ? [] : active });
     if (p === '/identity') return send({ machineIdentifier: 'machine1' });
     if (p === '/clients') return send({ Server: polls++ >= (state.clientsAfter || 0) ? [{ name: 'TV', product: 'Plex for LG', machineIdentifier: 'tv1' }] : [] });
-    if (p === '/playQueues' && req.method === 'POST') return send({ playQueueID: 7, playQueueSelectedItemID: 1, Metadata: [{ playQueueItemID: 1, key: '/library/metadata/100', viewOffset: 5000 }] });
+    if (p === '/playQueues' && req.method === 'POST') return send({ playQueueID: 7, playQueueSelectedItemID: 1, Metadata: [{ playQueueItemID: 1, key: '/library/metadata/100', viewOffset: /metadata\/100$/.test(q.get('uri')) ? 5000 : undefined }] });
     if (p === '/player/playback/playMedia') return res.end('ok');
     if (p === '/photo/:/transcode') {
-      const m = (q.get('url') || '').match(/img\.test\/(\d+)\/(\w+)/); if (!m) return fail(404);
+      const m = (q.get('url') || '').match(/\/library\/metadata\/(\d+)\/(\w+)/); if (!m) return fail(404);
       const k = m[1] + m[2];
       if (!pics.has(k)) pics.set(k, m[2] === 'art' ? png(960, 540, T[m[1]][4], +m[1] + 1) : png(240, 360, T[m[1]][4], +m[1] + 1));
       res.setHeader('Content-Type', 'image/png'); return res.end(pics.get(k));
