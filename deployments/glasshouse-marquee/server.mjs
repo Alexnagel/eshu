@@ -1,4 +1,4 @@
-// Plex's Continue Watching for the TV launcher. Holds the Plex token so the TV never does.
+// Plex's Continue Watching and recently added titles for the TV launcher. Holds the Plex token so the TV never does.
 // Node standard library only, so it runs on a stock image from a ConfigMap.
 import http from 'node:http';
 import { realpathSync } from 'node:fs';
@@ -12,7 +12,7 @@ export function createApp(cfg) {
   const c = {
     token: '', plexUrl: '', playerUrl: '', origins: ['http://localhost:8080'],
     player: '', clientId: 'glasshouse-marquee', ttl: 60e3, limit: 20,
-    playWait: 20e3, playPoll: 1500, log: console.log, ...cfg
+    recent: 12, startWait: 6e3, playWait: 20e3, playPoll: 1500, log: console.log, ...cfg
   };
   let cache = null, loading = null, machineId = null;
   const images = new Map();
@@ -38,25 +38,30 @@ export function createApp(cfg) {
 
   // What the token's own account is part-way through, plus the next episodes Plex puts there.
   async function load() {
-    const box = await plex(c.plexUrl, '/hubs/continueWatching/items', { 'X-Plex-Container-Start': 0, 'X-Plex-Container-Size': c.limit });
-    const next = { at: Date.now(), stale: false, items: [], keys: new Map(), offsets: new Map() }, pictures = [];
-    for (const m of (box.Metadata || []).slice(0, c.limit)) {
-      const key = String(m.ratingKey || '').replace(/\D/g, ''), ep = m.type === 'episode', at = m.viewOffset || 0;
+    const ask = async (path, size, more) => ((await plex(c.plexUrl, path, { ...more, 'X-Plex-Container-Start': 0, 'X-Plex-Container-Size': size })).Metadata || []).slice(0, size);
+    // Recently added is an extra: when it fails, the last lists stay and Continue Watching still works.
+    const recent = (type, had) => ask('/hubs/home/recentlyAdded', c.recent, { type }).catch((e) => { c.log('recently added: ' + e.message); return had || []; });
+    const old = (cache || {}).raw || {};
+    const [items, tv, films] = await Promise.all([ask('/hubs/continueWatching/items', c.limit), recent(2, old.tv), recent(1, old.films)]);
+    const next = { at: Date.now(), stale: false, raw: { tv, films }, items: [], tv: [], films: [], keys: new Map(), offsets: new Map() }, pictures = [];
+    for (const [list, m] of [...tv.map((m) => ['tv', m]), ...films.map((m) => ['films', m]), ...items.map((m) => ['items', m])]) {
+      const key = String(m.ratingKey || '').replace(/\D/g, ''), ep = m.type === 'episode', group = m.type === 'season' || m.type === 'show', at = m.viewOffset || 0;
       if (!key) continue;
       const art = image(m, 'background') || m.grandparentArt || m.art;
       const src = { wide: (ep && m.thumb) || art, poster: m.grandparentThumb || m.thumb, art, logo: image(m, 'clearLogo') };
       const out = {
-        id: key, title: m.grandparentTitle || m.title || '', year: m.year || null, summary: m.summary || '', rating: m.contentRating || '',
-        minutes: m.duration ? Math.round(m.duration / 60000) : null, progress: m.duration ? Math.min(1, at / m.duration) : 0,
+        id: key, title: m.grandparentTitle || (m.type === 'season' && m.parentTitle) || m.title || '', year: m.year || null, summary: m.summary || '', rating: m.contentRating || '',
+        minutes: m.duration && !group ? Math.round(m.duration / 60000) : null, progress: m.duration ? Math.min(1, at / m.duration) : 0,
         left: at && m.duration ? Math.max(1, Math.round((m.duration - at) / 60000)) : null,
-        episode: ep ? { season: m.parentIndex ?? null, number: m.index ?? null, title: m.title || '' } : null
+        episode: ep ? { season: m.parentIndex ?? null, number: m.index ?? null, title: m.title || '' } : null,
+        group: group ? { season: m.type === 'season' ? m.index ?? null : null, episodes: m.leafCount || null } : null
       };
       for (const kind of Object.keys(IMG)) {
         const ok = typeof src[kind] === 'string' && (/^https:\/\//.test(src[kind]) || /^\/library\/[\w/-]+$/.test(src[kind]));
         if (ok) pictures.push([key + '/' + kind, src[kind]]);
         out[kind] = ok ? `/v1/img/${key}/${kind}?v=${m.updatedAt || 0}` : null;
       }
-      next.items.push(out); next.keys.set(key, key); next.offsets.set(key, at);
+      next[list].push(out); next.keys.set(key, group ? m.type : 'title'); next.offsets.set(key, at);
     }
     images.clear(); pictures.forEach(([k, v]) => images.set(k, v));
     return (cache = next);
@@ -92,8 +97,15 @@ export function createApp(cfg) {
   // Plex remote control (Companion): wait for the TV's Plex app, then start the title on it.
   async function play(id) {
     await titles();
-    const key = cache.keys.get(id);
-    if (!key) return [404, { error: 'not_found' }];
+    const kind = cache.keys.get(id);
+    if (!kind) return [404, { error: 'not_found' }];
+    let key = id, offset = cache.offsets.get(id) || 0;
+    if (kind !== 'title') { // a show or season: the episode being watched, else the first one not seen
+      const all = (await plex(c.plexUrl, `/library/metadata/${id}/${kind === 'show' ? 'allLeaves' : 'children'}`)).Metadata || [];
+      const next = all.find((e) => e.viewOffset) || all.find((e) => !e.viewCount && e.parentIndex !== 0) || all[0];
+      if (!next) return [404, { error: 'not_found' }];
+      key = String(next.ratingKey); offset = next.viewOffset || 0;
+    }
     const until = Date.now() + c.playWait;
     let target = null;
     while (!target) {
@@ -107,11 +119,15 @@ export function createApp(cfg) {
     const queue = await plex(c.plexUrl, '/playQueues', { type: 'video', uri: `server://${machine}/com.plexapp.plugins.library${path}`, continuous: 1, shuffle: 0, repeat: 0 }, { method: 'POST' });
     const item = (queue.Metadata || []).find((m) => m.playQueueItemID === queue.playQueueSelectedItemID) || (queue.Metadata || [])[0] || {};
     const at = new URL(c.playerUrl || c.plexUrl); // the address the TV itself uses for Plex
+    // The LG app often starts at once but never answers, so then ask the server whether it plays.
+    const started = async () => ((await plex(c.plexUrl, '/status/sessions')).Metadata || []).some((m) => String(m.ratingKey) === key && (m.Player || {}).machineIdentifier === target.machineIdentifier);
     await plex(c.plexUrl, '/player/playback/playMedia', {
       commandID: 1, type: 'video', providerIdentifier: 'com.plexapp.plugins.library', machineIdentifier: machine,
       protocol: at.protocol.slice(0, -1), address: at.hostname, port: at.port || (at.protocol === 'https:' ? 443 : 80),
-      key: item.key || path, offset: item.viewOffset || cache.offsets.get(id) || 0, containerKey: `/playQueues/${queue.playQueueID}?window=100&own=1`
-    }, { raw: true, headers: { 'X-Plex-Target-Client-Identifier': target.machineIdentifier } });
+      key: item.key || path, offset: item.viewOffset || offset, containerKey: `/playQueues/${queue.playQueueID}?window=100&own=1`
+    }, { raw: true, timeout: c.startWait, headers: { 'X-Plex-Target-Client-Identifier': target.machineIdentifier } }).catch(async (e) => {
+      if (e.name !== 'TimeoutError' || !(await started())) throw e;
+    });
     return [200, { ok: true }];
   }
 
@@ -132,7 +148,7 @@ export function createApp(cfg) {
       if (!c.token) return json(res, 503, { error: 'no_token' });
       if (req.method === 'GET' && path === '/v1/continue') {
         const w = await titles();
-        return json(res, 200, { updated: w.at, stale: w.stale, items: w.items });
+        return json(res, 200, { updated: w.at, stale: w.stale, items: w.items, tv: w.tv, films: w.films });
       }
       const img = path.match(/^\/v1\/img\/([\w-]+\/(?:wide|poster|art|logo))$/);
       if (req.method === 'GET' && img) return await sendImage(res, img[1]);
