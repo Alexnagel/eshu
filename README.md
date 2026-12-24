@@ -26,6 +26,7 @@ Application deploys everything else.
 │   ├── immich/               #   Immich photo library (+ dedicated Postgres)
 │   ├── pihole/               #   Pi-hole DNS
 │   ├── plex/                 #   Plex Media Server (GPU transcoding)
+│   ├── glasshouse-marquee/   #   Plex Watchlist for the TV's home screen
 │   ├── sonarr/               #   Sonarr (TV)          → media namespace
 │   ├── radarr/               #   Radarr (movies)      → media namespace
 │   ├── seerr/                #   Seerr (requests)     → media namespace
@@ -154,6 +155,7 @@ These must exist in the Bitwarden project, each with a unique name:
 | `pihole-password` | `pihole-password` (`pihole`) | Pi-hole admin password |
 | `immich-db-password` | `immich-db` (`immich`) | Immich Postgres password (same as compose `.env`) |
 | `recyclarr-radarr`, `recyclarr-sonarr`, `recyclarr-server` | `recyclarr-api-keys` (`media`) | Radarr and Sonarr API keys, and a random server key (≥32 chars: `openssl rand -hex 32`) |
+| `glasshouse-plex-token` | `glasshouse-marquee` (`glasshouse-marquee`) | Plex account token for the TV's watchlist (`node deployments/glasshouse-marquee/login.mjs`) |
 | `renovate-app-id`, `renovate-installation-id`, `renovate-private-key` | `renovate-github-app` (`renovate`) | GitHub App creds for the Renovate operator |
 | `restic-aws-access-key-id`, `restic-aws-secret-access-key`, `restic-password` | `restic-s3` (`backup`) | Hetzner S3 key and restic password. Without the password the backups are unreadable |
 

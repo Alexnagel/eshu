@@ -1,0 +1,24 @@
+# Plain HTTP on an address of its own, and only for the TV: the launcher runs on
+# the TV's localhost, and the watchlist has no login in front of it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: glasshouse-marquee
+  namespace: glasshouse-marquee
+  labels:
+    app.kubernetes.io/name: glasshouse-marquee
+  annotations:
+    lbipam.cilium.io/ips: "192.168.0.245"
+spec:
+  type: LoadBalancer
+  # Keeps the client's address, which loadBalancerSourceRanges is checked against
+  # (single node, see deployments/cilium-config).
+  externalTrafficPolicy: Local
+  loadBalancerSourceRanges:
+    - 192.168.0.101/32 # LG TV; needs a DHCP reservation
+  selector:
+    app.kubernetes.io/name: glasshouse-marquee
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
