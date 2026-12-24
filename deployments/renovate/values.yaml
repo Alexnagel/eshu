@@ -10,7 +10,8 @@ config:
   # Delete successfully finished jobs (will lose logs)
   deleteSuccessfulJobs: false
   # TTL for finished jobs in seconds, -1 means kept forever
-  jobTTLSecondsAfterFinished: 3600
+  # 7 days, so the logs are still there when automerge needs debugging
+  jobTTLSecondsAfterFinished: 604800
   # Default backoff limit for renovate jobs
   defaultJobBackoffLimit: 1
   # Default active deadline seconds for renovate jobs

@@ -4,9 +4,10 @@ metadata:
   name: eshu-renovate
   namespace: renovate
 spec:
-  # Renovate only opens/updates PRs on weekends (see renovate.json5),
-  # so run the job twice a day on Sat/Sun instead of every 4h all week.
-  schedule: "0 6,18 * * 6,0"
+  # Renovate merges at most one PR per run, and only while it is running
+  # (platformAutomerge is off), so run hourly to work through the queue.
+  # New PRs are still only opened on weekends (see renovate.json5).
+  schedule: "0 * * * *"
 
   # Discover repositories in the GitHub account
   # (minimatch is case-sensitive — must match Alexnagel exactly)
