@@ -1,18 +1,17 @@
-// Plex Watchlist for the TV launcher. Holds the Plex token so the TV never does.
+// Plex's Continue Watching for the TV launcher. Holds the Plex token so the TV never does.
 // Node standard library only, so it runs on a stock image from a ConfigMap.
 import http from 'node:http';
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const IMG = { poster: [360, 540], art: [1920, 1080], logo: [800, 320] };
+const IMG = { wide: [640, 360], poster: [360, 540], art: [1920, 1080], logo: [800, 320] };
 const IMG_TYPES = /^image\/(jpeg|png|webp)$/;
 const IMG_MAX = 6 * 1024 * 1024;
 
 export function createApp(cfg) {
   const c = {
-    token: '', plexUrl: '', playerUrl: '', discoverUrl: 'https://discover.provider.plex.tv',
-    resizeUrl: 'https://images.plex.tv', origins: ['http://localhost:8080'],
-    player: '', clientId: 'glasshouse-marquee', ttl: 10 * 60e3, limit: 20,
+    token: '', plexUrl: '', playerUrl: '', origins: ['http://localhost:8080'],
+    player: '', clientId: 'glasshouse-marquee', ttl: 60e3, limit: 20,
     playWait: 20e3, playPoll: 1500, log: console.log, ...cfg
   };
   let cache = null, loading = null, machineId = null;
@@ -35,46 +34,37 @@ export function createApp(cfg) {
     if (!machineId) machineId = (await plex(c.plexUrl, '/identity')).machineIdentifier;
     return machineId;
   }
-  async function findOnServer(m) {
-    if (!c.plexUrl || !m.guid) return null;
-    try {
-      const hit = ((await plex(c.plexUrl, '/library/all', { guid: m.guid, type: m.type === 'show' ? 2 : 1 })).Metadata || [])[0];
-      return hit ? String(hit.ratingKey) : null;
-    } catch (e) { c.log('library lookup failed: ' + e.message); return null; }
-  }
   const image = (m, type) => ((m.Image || []).find((i) => i.type === type) || {}).url;
 
+  // What the token's own account is part-way through, plus the next episodes Plex puts there.
   async function load() {
-    const box = await plex(c.discoverUrl, '/library/sections/watchlist/all', {
-      sort: 'watchlistedAt:desc', includeCollections: 1, includeExternalMedia: 1,
-      'X-Plex-Container-Start': 0, 'X-Plex-Container-Size': c.limit
-    });
-    const list = (box.Metadata || []).slice(0, c.limit);
-    const keys = await Promise.all(list.map(findOnServer));
-    images.clear();
-    const items = list.map((m, i) => {
-      const id = String(m.ratingKey || '').replace(/[^\w-]/g, '');
-      const src = { poster: image(m, 'coverPoster') || m.thumb, art: image(m, 'background') || m.art, logo: image(m, 'clearLogo') };
+    const box = await plex(c.plexUrl, '/hubs/continueWatching/items', { 'X-Plex-Container-Start': 0, 'X-Plex-Container-Size': c.limit });
+    const next = { at: Date.now(), stale: false, items: [], keys: new Map(), offsets: new Map() }, pictures = [];
+    for (const m of (box.Metadata || []).slice(0, c.limit)) {
+      const key = String(m.ratingKey || '').replace(/\D/g, ''), ep = m.type === 'episode', at = m.viewOffset || 0;
+      if (!key) continue;
+      const art = image(m, 'background') || m.grandparentArt || m.art;
+      const src = { wide: (ep && m.thumb) || art, poster: m.grandparentThumb || m.thumb, art, logo: image(m, 'clearLogo') };
       const out = {
-        id, title: m.title || '', type: m.type === 'show' ? 'show' : 'movie', year: m.year || null,
-        minutes: m.duration ? Math.round(m.duration / 60000) : null, seasons: m.childCount || null,
-        summary: m.summary || '', rating: m.contentRating || '', genres: (m.Genre || []).slice(0, 2).map((g) => g.tag),
-        onServer: !!keys[i]
+        id: key, title: m.grandparentTitle || m.title || '', year: m.year || null, summary: m.summary || '', rating: m.contentRating || '',
+        minutes: m.duration ? Math.round(m.duration / 60000) : null, progress: m.duration ? Math.min(1, at / m.duration) : 0,
+        left: at && m.duration ? Math.max(1, Math.round((m.duration - at) / 60000)) : null,
+        episode: ep ? { season: m.parentIndex ?? null, number: m.index ?? null, title: m.title || '' } : null
       };
       for (const kind of Object.keys(IMG)) {
-        const ok = typeof src[kind] === 'string' && /^https:\/\//.test(src[kind]);
-        if (ok) images.set(id + '/' + kind, src[kind]);
-        out[kind] = ok ? `/v1/img/${id}/${kind}` : null;
+        const ok = typeof src[kind] === 'string' && (/^https:\/\//.test(src[kind]) || /^\/library\/[\w/-]+$/.test(src[kind]));
+        if (ok) pictures.push([key + '/' + kind, src[kind]]);
+        out[kind] = ok ? `/v1/img/${key}/${kind}?v=${m.updatedAt || 0}` : null;
       }
-      return { out, key: keys[i] };
-    });
-    cache = { at: Date.now(), items: items.map((x) => x.out), keys: new Map(items.map((x) => [x.out.id, x.key])) };
-    return cache;
+      next.items.push(out); next.keys.set(key, key); next.offsets.set(key, at);
+    }
+    images.clear(); pictures.forEach(([k, v]) => images.set(k, v));
+    return (cache = next);
   }
-  async function watchlist() {
-    if (cache && Date.now() - cache.at < c.ttl) return { ...cache, stale: false };
+  async function titles() {
+    if (cache && Date.now() - cache.at < c.ttl) return cache;
     loading = loading || load().finally(() => { loading = null; });
-    try { return { ...(await loading), stale: false }; }
+    try { return await loading; }
     catch (e) {
       // A revoked token must show as such; anything else falls back to the last list.
       if (cache && e.status !== 401) { c.log('refresh failed, serving the last list: ' + e.message); return { ...cache, stale: true }; }
@@ -83,39 +73,27 @@ export function createApp(cfg) {
   }
 
   async function sendImage(res, key) {
-    if (!cache) await watchlist();
+    if (!cache) await titles();
     const src = images.get(key);
     if (!src) return json(res, 404, { error: 'not_found' });
     const kind = key.split('/')[1], [w, h] = IMG[kind];
     // Always resized: an original backdrop can be 4K, about 33 MB once decoded on the TV.
-    const tries = [
-      () => plex(c.plexUrl, '/photo/:/transcode', { width: w, height: h, minSize: kind === 'logo' ? 0 : 1, upscale: 0, format: kind === 'logo' ? 'png' : 'jpeg', url: src }, { raw: true, headers: { Accept: 'image/*' } }),
-      async () => { // Public resizer: sent without the token.
-        const u = new URL('/photo', c.resizeUrl);
-        u.search = new URLSearchParams({ width: w, height: h, scale: 1, url: src });
-        const r = await fetch(u, { signal: AbortSignal.timeout(10e3) });
-        if (!r.ok) throw new Error('resizer answered ' + r.status);
-        return r;
-      }
-    ];
-    for (const t of c.plexUrl ? tries : tries.slice(1)) {
-      try {
-        const r = await t(), type = (r.headers.get('content-type') || '').split(';')[0];
-        if (!IMG_TYPES.test(type)) throw new Error('unexpected type ' + type);
-        const body = Buffer.from(await r.arrayBuffer());
-        if (body.length > IMG_MAX) throw new Error('image too large');
-        res.writeHead(200, { 'Content-Type': type, 'Content-Length': body.length, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
-        return res.end(body);
-      } catch (e) { c.log(`image ${key}: ${e.message}`); }
-    }
+    try {
+      const r = await plex(c.plexUrl, '/photo/:/transcode', { width: w, height: h, minSize: kind === 'logo' ? 0 : 1, upscale: 0, format: kind === 'logo' ? 'png' : 'jpeg', url: src }, { raw: true, headers: { Accept: 'image/*' } });
+      const type = (r.headers.get('content-type') || '').split(';')[0], body = Buffer.from(await r.arrayBuffer());
+      if (!IMG_TYPES.test(type)) throw new Error('unexpected type ' + type);
+      if (body.length > IMG_MAX) throw new Error('image too large');
+      res.writeHead(200, { 'Content-Type': type, 'Content-Length': body.length, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
+      return res.end(body);
+    } catch (e) { c.log(`image ${key}: ${e.message}`); }
     json(res, 502, { error: 'image_unavailable' });
   }
 
   // Plex remote control (Companion): wait for the TV's Plex app, then start the title on it.
   async function play(id) {
-    await watchlist();
+    await titles();
     const key = cache.keys.get(id);
-    if (!key) return [404, { error: 'not_on_server' }];
+    if (!key) return [404, { error: 'not_found' }];
     const until = Date.now() + c.playWait;
     let target = null;
     while (!target) {
@@ -132,7 +110,7 @@ export function createApp(cfg) {
     await plex(c.plexUrl, '/player/playback/playMedia', {
       commandID: 1, type: 'video', providerIdentifier: 'com.plexapp.plugins.library', machineIdentifier: machine,
       protocol: at.protocol.slice(0, -1), address: at.hostname, port: at.port || (at.protocol === 'https:' ? 443 : 80),
-      key: item.key || path, offset: item.viewOffset || 0, containerKey: `/playQueues/${queue.playQueueID}?window=100&own=1`
+      key: item.key || path, offset: item.viewOffset || cache.offsets.get(id) || 0, containerKey: `/playQueues/${queue.playQueueID}?window=100&own=1`
     }, { raw: true, headers: { 'X-Plex-Target-Client-Identifier': target.machineIdentifier } });
     return [200, { ok: true }];
   }
@@ -152,11 +130,11 @@ export function createApp(cfg) {
       }
       if (path === '/healthz') return json(res, 200, { ok: true });
       if (!c.token) return json(res, 503, { error: 'no_token' });
-      if (req.method === 'GET' && path === '/v1/watchlist') {
-        const w = await watchlist();
+      if (req.method === 'GET' && path === '/v1/continue') {
+        const w = await titles();
         return json(res, 200, { updated: w.at, stale: w.stale, items: w.items });
       }
-      const img = path.match(/^\/v1\/img\/([\w-]+\/(?:poster|art|logo))$/);
+      const img = path.match(/^\/v1\/img\/([\w-]+\/(?:wide|poster|art|logo))$/);
       if (req.method === 'GET' && img) return await sendImage(res, img[1]);
       const go = path.match(/^\/v1\/play\/([\w-]+)$/);
       if (req.method === 'POST' && go) {
@@ -179,8 +157,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
   const e = process.env, port = +(e.PORT ?? 8099);
   const server = createApp({
     token: (e.PLEX_TOKEN || '').trim(), plexUrl: e.PLEX_URL || '', playerUrl: e.PLEX_PLAYER_URL || '', player: e.PLEX_PLAYER || '',
-    ...(e.ALLOWED_ORIGINS ? { origins: e.ALLOWED_ORIGINS.split(',') } : {}),
-    ...(e.DISCOVER_URL ? { discoverUrl: e.DISCOVER_URL } : {}), ...(e.RESIZE_URL ? { resizeUrl: e.RESIZE_URL } : {})
+    ...(e.ALLOWED_ORIGINS ? { origins: e.ALLOWED_ORIGINS.split(',') } : {})
   });
   server.listen(port, e.HOST || '0.0.0.0', () => console.log('listening on ' + port));
   process.on('SIGTERM', () => { server.close(() => process.exit(0)); server.closeIdleConnections(); });

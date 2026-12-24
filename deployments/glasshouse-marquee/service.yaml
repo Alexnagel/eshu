@@ -1,5 +1,5 @@
 # Plain HTTP on an address of its own, and only for the TV: the launcher runs on
-# the TV's localhost, and the watchlist has no login in front of it.
+# the TV's localhost, and the list has no login in front of it.
 apiVersion: v1
 kind: Service
 metadata:
