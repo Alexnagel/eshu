@@ -11,7 +11,7 @@ controllers:
       app:
         image:
           repository: ghcr.io/recyclarr/recyclarr
-          tag: 9.0.0
+          tag: 9.2.0
         env:
           TZ: Europe/Brussels
           # The v9 server refuses to start without its own API key (>= 32 chars).
