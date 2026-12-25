@@ -38,6 +38,25 @@ spec:
       value: "false"
     - name: RENOVATE_REQUIRE_CONFIG
       value: "optional"
+    # Sign in to ghcr.io. Anonymous lookups get rate limited (429), and
+    # Renovate then skips the rest of the repository for that run. The app
+    # token is not used because Renovate documents it as unreliable there.
+    # Renovate turns the DOCKER_GHCR_IO_* variables into a ghcr.io host rule.
+    # They are optional: without the Secret, lookups are anonymous again.
+    - name: RENOVATE_DETECT_HOST_RULES_FROM_ENV
+      value: "true"
+    - name: DOCKER_GHCR_IO_USERNAME
+      valueFrom:
+        secretKeyRef:
+          name: renovate-ghcr
+          key: username
+          optional: true
+    - name: DOCKER_GHCR_IO_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: renovate-ghcr
+          key: token
+          optional: true
     # Do NOT set RENOVATE_USERNAME / RENOVATE_GIT_AUTHOR here: with GitHub
     # App auth Renovate uses platform commits, where GitHub assigns the
     # canonical bot identity (257873871+eshu-renovate[bot]@users.noreply.
