@@ -157,6 +157,7 @@ These must exist in the Bitwarden project, each with a unique name:
 | `recyclarr-radarr`, `recyclarr-sonarr`, `recyclarr-server` | `recyclarr-api-keys` (`media`) | Radarr and Sonarr API keys, and a random server key (≥32 chars: `openssl rand -hex 32`) |
 | `glasshouse-plex-token` | `glasshouse-marquee` (`glasshouse-marquee`) | Plex account token for the TV's Continue Watching row (`node deployments/glasshouse-marquee/login.mjs`) |
 | `renovate-app-id`, `renovate-installation-id`, `renovate-private-key` | `renovate-github-app` (`renovate`) | GitHub App creds for the Renovate operator |
+| `renovate-ghcr-token` | `renovate-ghcr` (`renovate`) | Classic GitHub token with only `read:packages`, so Renovate's ghcr.io lookups are not rate limited |
 | `restic-aws-access-key-id`, `restic-aws-secret-access-key`, `restic-password` | `restic-s3` (`backup`) | Hetzner S3 key and restic password. Without the password the backups are unreadable |
 
 Pods that read a secret as an environment variable need a restart to pick up a
