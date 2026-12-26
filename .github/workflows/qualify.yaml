@@ -73,7 +73,7 @@ jobs:
         uses: bmuschko/setup-kubeconform@e5d264ec1eafe2314e750c429a9da7639dd5a003 # v1
         with:
           # renovate: datasource=github-releases depName=yannh/kubeconform extractVersion=^v(?<version>.*)$
-          kubeconform-version: '0.7.0'
+          kubeconform-version: '0.8.0'
 
       - name: Render PR charts with pinned versions and repo values, then validate
         run: ./pull-request/scripts/validate-manifests.sh pull-request rendered/pull-request
