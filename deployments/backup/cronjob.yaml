@@ -24,7 +24,7 @@ spec:
             kubernetes.io/hostname: eshu
           initContainers:
             - name: stage-sqlite
-              image: python:3.14.11-alpine3.25
+              image: python:3.15.3-alpine3.25
               command: ["python", "/scripts/stage-sqlite.py"]
               # Root with read-only access to every app's files
               securityContext: &securityContext
