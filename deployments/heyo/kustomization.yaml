@@ -23,4 +23,4 @@ configMapGenerator:
 images:
   # Built by the heyo repo's Image workflow; Renovate bumps newTag on new vX.Y.Z releases.
   - name: ghcr.io/alexnagel/heyo
-    newTag: 0.1.0
+    newTag: 0.2.0
