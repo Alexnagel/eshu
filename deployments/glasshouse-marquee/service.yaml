@@ -1,5 +1,5 @@
-# Plain HTTP on an address of its own, and only for the TV: the launcher runs on
-# the TV's localhost, and the list has no login in front of it.
+# Plain HTTP on an address of its own, and only for the local network: the list has
+# no login in front of it. Not limited to the TV, whose address can change.
 apiVersion: v1
 kind: Service
 metadata:
@@ -15,7 +15,7 @@ spec:
   # (single node, see deployments/cilium-config).
   externalTrafficPolicy: Local
   loadBalancerSourceRanges:
-    - 192.168.0.101/32 # LG TV; needs a DHCP reservation
+    - 192.168.0.0/24
   selector:
     app.kubernetes.io/name: glasshouse-marquee
   ports:
